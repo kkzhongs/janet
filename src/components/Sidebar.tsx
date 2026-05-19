@@ -1,0 +1,65 @@
+import { NavLink } from "react-router-dom";
+import {
+  MessageSquare,
+  MessageCircle,
+  BookText,
+  Brain,
+  Puzzle,
+  GitBranch,
+  Grid3X3,
+  Settings,
+  Sparkles,
+  Cat,
+} from "lucide-react";
+
+const navItems = [
+  { path: "/", icon: MessageSquare, label: "对话" },
+  { path: "/moments", icon: MessageCircle, label: "朋友圈" },
+  { path: "/diary", icon: BookText, label: "日记" },
+  { path: "/memory", icon: Brain, label: "记忆" },
+  { path: "/skills", icon: Puzzle, label: "技能" },
+  { path: "/workflows", icon: GitBranch, label: "工作流" },
+  { path: "/apps", icon: Grid3X3, label: "应用" },
+  { path: "/settings", icon: Settings, label: "设置" },
+];
+
+export default function Sidebar() {
+  async function handleOpenDesktopPet() {
+    window.alert("桌宠功能暂时挂起，代码已收拢。");
+  }
+
+  return (
+    <aside className="w-16 flex flex-col items-center py-4 bg-white border-r border-gray-200">
+      <div className="mb-6 p-2 rounded-xl bg-janet-500 text-white">
+        <Sparkles size={24} />
+      </div>
+
+      <nav className="flex-1 flex flex-col gap-2">
+        {navItems.map((item) => (
+          <NavLink
+            key={item.path}
+            to={item.path}
+            className={({ isActive }) =>
+              `p-3 rounded-xl transition-colors ${
+                isActive
+                  ? "bg-janet-100 text-janet-600"
+                  : "text-gray-500 hover:bg-gray-100 hover:text-gray-700"
+              }`
+            }
+            title={item.label}
+          >
+            <item.icon size={20} />
+          </NavLink>
+        ))}
+      </nav>
+
+      <button
+        onClick={handleOpenDesktopPet}
+        className="p-3 rounded-xl text-gray-500 hover:bg-janet-50 hover:text-janet-500 transition-colors"
+        title="桌面宠物"
+      >
+        <Cat size={20} />
+      </button>
+    </aside>
+  );
+}

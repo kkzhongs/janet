@@ -1,0 +1,122 @@
+import { HashRouter, Routes, Route } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import Layout from "./components/Layout";
+import ChatPage from "./pages/ChatPage";
+import MomentsPage from "./pages/MomentsPage";
+import DiaryPage from "./pages/DiaryPage";
+import MemoryPage from "./pages/MemoryPage";
+import SkillsPage from "./pages/SkillsPage";
+import SettingsPage from "./pages/SettingsPage";
+import AppsPage from "./pages/AppsPage";
+import WorkflowPage from "./pages/WorkflowPage";
+import { executeCatchUp } from "./engine/dayScriptEngine";
+import { startTelegramPolling, stopTelegramPolling } from "./services/telegramBridge";
+import {
+  generateDiaryForDate,
+  generateMissingDiaries,
+  generateTodayDiaryDraft,
+} from "./engine/diaryEngine";
+
+import { useChatStore } from "./stores/chatStore";
+import { useSettingsStore } from "./stores/settingsStore";
+
+function getDateStr(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
+    date.getDate()
+  ).padStart(2, "0")}`;
+}
+
+function MainShell() {
+  return (
+    <Layout>
+      <Routes>
+        <Route path="/" element={<ChatPage />} />
+        <Route path="/moments" element={<MomentsPage />} />
+        <Route path="/diary" element={<DiaryPage />} />
+        <Route path="/memory" element={<MemoryPage />} />
+        <Route path="/skills" element={<SkillsPage />} />
+        <Route path="/workflows" element={<WorkflowPage />} />
+        <Route path="/apps" element={<AppsPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+      </Routes>
+    </Layout>
+  );
+}
+
+function App() {
+  const currentDateRef = useRef(getDateStr(new Date()));
+
+  useEffect(() => {
+    // 应用启动时，先执行一次离线生活追溯
+    executeCatchUp().then(() => {
+      generateMissingDiaries().catch(console.error);
+    });
+
+    // 订阅 settings 的变化，动态启停 Telegram
+    const unsubscribeSettings = useSettingsStore.subscribe(
+      (state, prevState) => {
+        if (state.telegramBotEnabled !== prevState.telegramBotEnabled) {
+          if (state.telegramBotEnabled) {
+            startTelegramPolling();
+          } else {
+            stopTelegramPolling();
+          }
+        }
+      }
+    );
+
+    if (useSettingsStore.getState().telegramBotEnabled) {
+      startTelegramPolling();
+    }
+
+    // 之后每分钟检查一次，看看有没有到点该执行的日程
+    const interval = setInterval(() => {
+      executeCatchUp();
+
+      const now = new Date();
+      const nextDate = getDateStr(now);
+      if (nextDate !== currentDateRef.current) {
+        const previousDate = currentDateRef.current;
+        currentDateRef.current = nextDate;
+        generateDiaryForDate(previousDate, true).catch(console.error);
+      }
+
+      // 检查空闲记忆提取 (30分钟无对话则提取)
+      const chatStore = useChatStore.getState();
+      const activeConv = chatStore.getActiveConversation();
+      if (activeConv) {
+        const timeSinceLastUpdate = now.getTime() - activeConv.updatedAt;
+        const unextractedCount = activeConv.messages.length - (activeConv.lastExtractedLength || 0);
+        
+        // 30分钟 = 30 * 60 * 1000 毫秒
+        if (unextractedCount > 0 && timeSinceLastUpdate >= 30 * 60 * 1000) {
+          console.log("[MemoryEngine] 检测到用户离开超过30分钟，触发静默记忆提取");
+          chatStore.triggerMemoryExtraction();
+        }
+      }
+
+    }, 60 * 1000);
+
+    const handleBeforeUnload = () => {
+      generateTodayDiaryDraft().catch(console.error);
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      clearInterval(interval);
+      unsubscribeSettings();
+      stopTelegramPolling();
+    };
+  }, []);
+
+  return (
+    <HashRouter>
+      <Routes>
+        <Route path="/*" element={<MainShell />} />
+      </Routes>
+    </HashRouter>
+  );
+}
+
+export default App;

@@ -1,0 +1,78 @@
+export interface AIModel {
+  id: string;
+  name: string;
+  provider: string;
+  description: string;
+  maxTokens: number;
+  supportsStreaming: boolean;
+  supportsFunctionCalling: boolean;
+}
+
+export interface APIConfig {
+  provider: string;
+  apiKey: string;
+  baseUrl?: string;
+  models: AIModel[];
+}
+
+export interface Message {
+  id: string;
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  imageUrl?: string;
+  provider?: string;
+  model?: string;
+  timestamp: number;
+  name?: string;
+  tool_calls?: ToolCall[];
+  tool_call_id?: string;
+}
+
+export interface ChatMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string | any[];
+  name?: string;
+  imageUrl?: string;
+  tool_calls?: ToolCall[];
+  tool_call_id?: string;
+}
+
+export interface ToolCall {
+  id: string;
+  type: "function";
+  function: {
+    name: string;
+    arguments: string;
+  };
+}
+
+export interface ChatCompletionRequest {
+  model: string;
+  messages: ChatMessage[];
+  temperature?: number;
+  max_tokens?: number;
+  stream?: boolean;
+  tools?: ToolDefinition[];
+}
+
+export interface ToolDefinition {
+  type: "function";
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
+
+export interface StreamChunk {
+  id: string;
+  choices: {
+    delta: {
+      content?: string;
+      role?: string;
+      tool_calls?: ToolCall[];
+    };
+    finish_reason: string | null;
+    index: number;
+  }[];
+}
