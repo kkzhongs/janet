@@ -1,8 +1,3 @@
-use tauri::Manager;
-use tauri::PhysicalPosition;
-use tauri::WebviewUrl;
-use tauri::WebviewWindowBuilder;
-
 use tauri_plugin_sql::{Migration, MigrationKind};
 
 #[tauri::command]
@@ -148,6 +143,34 @@ pub fn run() {
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_memory_versions_key ON memory_versions(memory_key);
+            ",
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 7,
+            description: "create_generated_images_and_nsfw_bank_tables",
+            sql: "
+                CREATE TABLE IF NOT EXISTS generated_images (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    original_url TEXT,
+                    local_path TEXT NOT NULL,
+                    category TEXT DEFAULT 'daily',
+                    prompt TEXT,
+                    created_at INTEGER NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_generated_images_category ON generated_images(category);
+
+                CREATE TABLE IF NOT EXISTS nsfw_bank (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    category TEXT NOT NULL,
+                    local_path TEXT NOT NULL,
+                    prompt_hash TEXT,
+                    use_count INTEGER DEFAULT 0,
+                    created_at INTEGER NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_nsfw_bank_category ON nsfw_bank(category);
             ",
             kind: MigrationKind::Up,
         }

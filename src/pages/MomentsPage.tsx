@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react";
-import { Heart, MessageCircle, Share2, MoreHorizontal, Send, Loader2, ImageOff } from "lucide-react";
+import { useState } from "react";
+import { Heart, MessageCircle, Share2, MoreHorizontal, Send } from "lucide-react";
 import { useSocialStore, Moment, FRIEND_PROFILES } from "@/stores/socialStore";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { isComfyUITempUrl, isLocalCachedPath } from "@/services/comfyui/imageCache";
 
 const LIKE_NAME_MAP: Record<string, string> = {
   boss: "重",
@@ -23,18 +22,12 @@ function buildAssetPath(fileName: string): string {
 
 function resolveMomentImage(image: string): string {
   if (image.startsWith("F:") || image.startsWith("f:")) return convertFileSrc(image);
-  if (isLocalCachedPath(image)) return convertFileSrc(image);
   return image;
 }
 
-function inferMomentImages(moment: Moment, allowFallback = true): string[] {
+function inferMomentImages(moment: Moment): string[] {
   if (moment.images.length > 0) {
-    const validImages = moment.images.filter((img) => !isComfyUITempUrl(img));
-    if (validImages.length > 0) return validImages;
-  }
-
-  if (!allowFallback) {
-    return [];
+    return moment.images;
   }
 
   if (moment.authorId !== "xuwenjing") {
@@ -84,16 +77,9 @@ export default function MomentsPage() {
     unlikeMoment,
     addComment,
     myUserId,
-    regenerateExistingMomentImages,
-    regeneratingMomentIds,
-    failedMomentImageIds,
   } = useSocialStore();
   const [commentInput, setCommentInput] = useState<Record<string, string>>({});
   const [showCommentInput, setShowCommentInput] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    void regenerateExistingMomentImages(4);
-  }, []);
 
   const formatTime = (timestamp: number) => {
     const now = Date.now();
@@ -197,8 +183,6 @@ export default function MomentsPage() {
               }
               onSubmitComment={() => handleComment(moment.id)}
               myUserId={myUserId}
-              isRegeneratingImage={regeneratingMomentIds.includes(moment.id)}
-              hasImageGenerationError={failedMomentImageIds.includes(moment.id)}
             />
           ))}
 
@@ -225,8 +209,6 @@ function MomentCard({
   onCommentChange,
   onSubmitComment,
   myUserId,
-  isRegeneratingImage,
-  hasImageGenerationError,
 }: {
   moment: Moment;
   formatTime: (t: number) => string;
@@ -238,10 +220,8 @@ function MomentCard({
   onCommentChange: (v: string) => void;
   onSubmitComment: () => void;
   myUserId: string;
-  isRegeneratingImage: boolean;
-  hasImageGenerationError: boolean;
 }) {
-  const displayImages = inferMomentImages(moment, !isRegeneratingImage && !hasImageGenerationError);
+  const displayImages = inferMomentImages(moment);
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 p-4">
@@ -269,20 +249,6 @@ function MomentCard({
         <p className="text-sm text-gray-700 whitespace-pre-wrap">{moment.content}</p>
       </div>
 
-      {isRegeneratingImage && (
-        <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-xs text-blue-600">
-          <Loader2 size={14} className="animate-spin" />
-          <span>正在用 ComfyUI 补图...</span>
-        </div>
-      )}
-
-      {!isRegeneratingImage && hasImageGenerationError && moment.images.length === 0 && (
-        <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
-          <ImageOff size={14} />
-          <span>这条配图暂时生成失败了，下次进入朋友圈会继续重试。</span>
-        </div>
-      )}
-
       {/* 图片 */}
       {displayImages.length > 0 && (
         <div className={`mt-3 grid gap-2 ${displayImages.length === 1 ? "grid-cols-1" : "grid-cols-3"}`}>
@@ -296,25 +262,10 @@ function MomentCard({
                 }`}
                 loading="lazy"
               />
-              {isRegeneratingImage && (
-                <div className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-1 text-[11px] text-white">
-                  <Loader2 size={12} className="animate-spin" />
-                  <span>重绘中</span>
-                </div>
-              )}
             </div>
           ))}
         </div>
       )}
-
-      {isRegeneratingImage && displayImages.length === 0 && (
-        <div className="mt-3 flex h-40 flex-col items-center justify-center rounded-lg border border-dashed border-blue-200 bg-blue-50/60 text-blue-600">
-          <Loader2 size={20} className="animate-spin" />
-          <p className="mt-2 text-sm font-medium">旧朋友圈配图重绘中</p>
-          <p className="mt-1 text-xs text-blue-500">文案和评论已经可以先看，图片稍后自动补上</p>
-        </div>
-      )}
-
       {/* 互动栏 */}
       <div className="flex items-center gap-4 mt-4 pt-3 border-t border-gray-100">
         <button

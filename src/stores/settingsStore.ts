@@ -2,7 +2,6 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { APIConfig } from "@/services/api/types";
 import { PROVIDER_CONFIGS, getModelsByProvider } from "@/services/api/providers";
-import { ComfyUIConfig } from "@/services/comfyui/types";
 
 interface ModelRoute {
   provider: string;
@@ -22,9 +21,6 @@ interface SettingsState {
 
   themeColor: string;
 
-  comfyuiEnabled: boolean;
-  comfyuiBaseUrl: string;
-
   telegramBotEnabled: boolean;
   telegramBotToken: string;
   telegramChatId: string;
@@ -34,6 +30,8 @@ interface SettingsState {
   visionApiKey: string;
   visionApiUrl: string;
   visionModel: string;
+
+  wanxApiKey: string;
 
   setApiKey: (provider: string, apiKey: string) => void;
   setBaseUrl: (provider: string, baseUrl: string) => void;
@@ -45,8 +43,6 @@ interface SettingsState {
   toggleAutoMemory: () => void;
   toggleSemanticMemory: () => void;
   setThemeColor: (color: string) => void;
-  setComfyUIEnabled: (enabled: boolean) => void;
-  setComfyUIBaseUrl: (url: string) => void;
   setTelegramBotEnabled: (enabled: boolean) => void;
   setTelegramBotToken: (token: string) => void;
   setTelegramChatId: (chatId: string) => void;
@@ -55,8 +51,8 @@ interface SettingsState {
   setVisionApiKey: (key: string) => void;
   setVisionApiUrl: (url: string) => void;
   setVisionModel: (model: string) => void;
+  setWanxApiKey: (key: string) => void;
   getActiveConfig: () => APIConfig | null;
-  getComfyUIConfig: () => ComfyUIConfig;
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -87,9 +83,6 @@ export const useSettingsStore = create<SettingsState>()(
 
       themeColor: "janet",
 
-      comfyuiEnabled: false,
-      comfyuiBaseUrl: "http://127.0.0.1:8188",
-
       telegramBotEnabled: false,
       telegramBotToken: "",
       telegramChatId: "",
@@ -99,6 +92,8 @@ export const useSettingsStore = create<SettingsState>()(
       visionApiKey: "",
       visionApiUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
       visionModel: "qwen-vl-max",
+
+      wanxApiKey: "sk-2686345afd36475da5f5dd5ffba4027e",
 
       setApiKey: (provider, apiKey) =>
         set((state) => {
@@ -158,11 +153,6 @@ export const useSettingsStore = create<SettingsState>()(
       setThemeColor: (color) =>
         set({ themeColor: color }),
 
-      setComfyUIEnabled: (enabled) =>
-        set({ comfyuiEnabled: enabled }),
-
-      setComfyUIBaseUrl: (url) => set({ comfyuiBaseUrl: url }),
-
       setTelegramBotEnabled: (enabled) => set({ telegramBotEnabled: enabled }),
       setTelegramBotToken: (token) => set({ telegramBotToken: token }),
       setTelegramChatId: (chatId) => set({ telegramChatId: chatId }),
@@ -172,6 +162,8 @@ export const useSettingsStore = create<SettingsState>()(
       setVisionApiKey: (key) => set({ visionApiKey: key }),
       setVisionApiUrl: (url) => set({ visionApiUrl: url }),
       setVisionModel: (model) => set({ visionModel: model }),
+
+      setWanxApiKey: (key) => set({ wanxApiKey: key }),
 
       getActiveConfig: () => {
         const state = get();
@@ -189,14 +181,6 @@ export const useSettingsStore = create<SettingsState>()(
           apiKey: "",
           baseUrl: fallback.baseUrl,
           models: getModelsByProvider(state.activeProvider),
-        };
-      },
-
-      getComfyUIConfig: () => {
-        const state = get();
-        return {
-          baseUrl: state.comfyuiBaseUrl,
-          enabled: state.comfyuiEnabled,
         };
       },
     }),

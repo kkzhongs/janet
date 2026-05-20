@@ -1,8 +1,5 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { useSettingsStore } from "./settingsStore";
-import { generateMomentImage } from "@/services/comfyui/imageGenerator";
-import { cacheImageFromComfyUI, isComfyUITempUrl, isLocalCachedPath } from "@/services/comfyui/imageCache";
 
 // ==================== 类型定义 ====================
 
@@ -46,8 +43,6 @@ interface SocialState {
   moments: Moment[];
   notifications: Notification[];
   myUserId: string;
-  regeneratingMomentIds: string[];
-  failedMomentImageIds: string[];
 
   // Actions
   addMoment: (moment: Omit<Moment, "id" | "createdAt" | "likes" | "comments" | "isDeleted">) => void;
@@ -82,7 +77,6 @@ interface SocialState {
   tryAutoReply: (momentId: string, commentContent: string) => void;
   // Janet 发朋友圈后，朋友有概率点赞/评论
   triggerFriendInteractions: (momentId: string) => void;
-  regenerateExistingMomentImages: (limit?: number) => Promise<void>;
 }
 
 // ==================== 朋友画像 ====================
@@ -430,82 +424,6 @@ function inferMomentTone(mood: number): MomentTone {
   return "neutral";
 }
 
-function extractSubjectFromContent(content: string): string[] {
-  const subjects: string[] = [];
-  const patterns: [RegExp, string][] = [
-    [/(年糕)/g, "orange tabby cat"],
-    [/(猫)/g, "cat"],
-    [/(番茄意面|意面|面条)/g, "plate of spaghetti with tomato sauce"],
-    [/(饼干|曲奇)/g, "homemade cookies"],
-    [/(咖啡)/g, "cup of coffee"],
-    [/(茶|红茶|绿茶|奶茶)/g, "cup of tea"],
-    [/(甜品|蛋糕|提拉米苏)/g, "dessert on a plate"],
-    [/(晚饭|午饭|早餐|宵夜)/g, "home cooked meal on table"],
-    [/(做饭|煮|烹饪|下厨)/g, "cooking in kitchen"],
-    [/(花|鲜花|花束|玫瑰|向日葵)/g, "fresh flowers in vase"],
-    [/(植物|绿植|多肉|盆栽)/g, "potted green plant"],
-    [/(画|水彩|插画|草图|配色|漫画|绘本)/g, "art supplies and sketchbook on desk"],
-    [/(晚霞|落日|黄昏|夕阳)/g, "sunset sky with warm colors"],
-    [/(夜景|星星|夜空)/g, "night cityscape or starry sky"],
-    [/(雨|下雨)/g, "rainy day scene, raindrops on window"],
-    [/(月亮)/g, "moon in night sky"],
-    [/(江边|河边|散步)/g, "riverside walk path"],
-    [/(公园)/g, "park scenery"],
-    [/(街景|街道|路上)/g, "city street scene"],
-    [/(梧桐)/g, "plane tree lined street"],
-    [/(沙发)/g, "cozy sofa in living room"],
-    [/(播客|耳机|音乐)/g, "headphones and phone"],
-    [/(书|阅读|读书)/g, "open book on table"],
-    [/(瑜伽)/g, "yoga mat and peaceful room"],
-    [/(跑步|晨跑)/g, "running shoes and morning path"],
-    [/(裙子|衣服|穿搭|look)/g, "fashion outfit laid out"],
-    [/(香水)/g, "perfume bottle on vanity"],
-    [/(指甲)/g, "manicured nails close up"],
-    [/(镜子|自拍|今天的我)/g, "mirror reflection of young woman"],
-    [/(旅行|出游|景点|打卡|出发|旅途|出差|机场|高铁)/g, "travel scene with luggage"],
-    [/(开会|工作|项目|加班)/g, "office desk with laptop"],
-    [/(下班)/g, "leaving office at dusk"],
-    [/(洗澡|浴缸|泡澡)/g, "bathroom with warm lighting"],
-    [/(酒|红酒|啤酒|微醺)/g, "glass of wine or drink"],
-    [/(电影|追剧|剧)/g, "screen glowing in dark room"],
-    [/(游戏|打游戏)/g, "gaming setup"],
-    [/(睡|失眠|熬夜|赖床)/g, "bedroom at night or morning"],
-  ];
-  for (const [regex, subject] of patterns) {
-    if (regex.test(content)) {
-      subjects.push(subject);
-      break;
-    }
-  }
-  return subjects;
-}
-
-function buildMomentImagePrompt(content: string, location?: string): string {
-  const theme = inferMomentTheme(content, location);
-  const specificSubjects = extractSubjectFromContent(content);
-
-  const themeHints: Record<MomentTheme, string> = {
-    cat: "cute cat as the main subject, cozy room, slice of life, playful details, no human focus",
-    art: "drawing desk, art tools, sketchbook, warm creative atmosphere, manga illustration",
-    food: "cozy meal or drink as the main subject, tabletop details, warm home lighting, no human focus",
-    flower: "fresh flowers or potted plant as the main subject, soft romantic color palette, no human focus",
-    scenery: "window view or outdoor scenery as the main subject, city walk or sky mood, no human focus",
-    work: "commute mood, office or city detail, tired but real daily life, manga illustration",
-    home: "cozy apartment interior, warm ambient lighting, lived-in room details, no human focus",
-    fitness: "movement, energetic pose, sporty daily life scene, manga illustration",
-    shopping: "stylish outfit details, shopping street or boutique atmosphere, lifestyle illustration",
-    person: "young woman daily life illustration, natural candid pose, comic social media snapshot",
-    general: "daily life scene, natural composition, comic social media illustration",
-    travel: "travel scene, outdoor exploration, city walk or scenic spot, lifestyle illustration",
-  };
-
-  return [
-    specificSubjects.length > 0 ? specificSubjects.join(", ") : themeHints[theme],
-    location ? `at ${location}` : "",
-    themeHints[theme],
-  ].filter(Boolean).join(", ");
-}
-
 function generateMomentText(eventContent: string, mood: number): string {
   const theme = inferMomentTheme(eventContent);
   const tone = inferMomentTone(mood);
@@ -669,8 +587,6 @@ export const useSocialStore = create<SocialState>()(
       moments: DEFAULT_MOMENTS,
       notifications: [],
       myUserId: "boss", // 用户的ID（老板）
-      regeneratingMomentIds: [],
-      failedMomentImageIds: [],
 
       addMoment: (moment) => {
         const newMoment: Moment = {
@@ -799,56 +715,6 @@ export const useSocialStore = create<SocialState>()(
 
         set((state) => ({ moments: [newMoment, ...state.moments] }));
         setTimeout(() => get().triggerFriendInteractions(newMoment.id), 1000);
-
-        // 如果开启了 ComfyUI，并且当前这条动态还没有图，就让 Janet 在后台自己生成一张配图
-        if (!options?.images?.length) {
-          const comfyuiConfig = useSettingsStore.getState().getComfyUIConfig();
-          if (comfyuiConfig.enabled) {
-            set((state) => ({
-              regeneratingMomentIds: [...new Set([...state.regeneratingMomentIds, newMoment.id])],
-              failedMomentImageIds: state.failedMomentImageIds.filter((id) => id !== newMoment.id),
-            }));
-            void (async () => {
-              try {
-                const result = await generateMomentImage(
-                  comfyuiConfig,
-                  text // 直接传文案，让 workflows.ts 提取关键物品
-                );
-                if (result.success && result.imageUrl) {
-                  const cachedPath = await cacheImageFromComfyUI(result.imageUrl, newMoment.id);
-                  if (isLocalCachedPath(cachedPath)) {
-                    set((state) => ({
-                      moments: state.moments.map((moment) =>
-                        moment.id === newMoment.id
-                          ? { ...moment, images: [cachedPath] }
-                          : moment
-                      ),
-                      regeneratingMomentIds: state.regeneratingMomentIds.filter((id) => id !== newMoment.id),
-                      failedMomentImageIds: state.failedMomentImageIds.filter((id) => id !== newMoment.id),
-                    }));
-                  } else {
-                    console.error("[SocialStore] 图片缓存失败，标记为失败:", newMoment.id);
-                    set((state) => ({
-                      regeneratingMomentIds: state.regeneratingMomentIds.filter((id) => id !== newMoment.id),
-                      failedMomentImageIds: [...new Set([...state.failedMomentImageIds, newMoment.id])],
-                    }));
-                  }
-                } else {
-                  set((state) => ({
-                    regeneratingMomentIds: state.regeneratingMomentIds.filter((id) => id !== newMoment.id),
-                    failedMomentImageIds: [...new Set([...state.failedMomentImageIds, newMoment.id])],
-                  }));
-                }
-              } catch (error) {
-                console.error("[SocialStore] 自动生成朋友圈配图失败:", error);
-                set((state) => ({
-                  regeneratingMomentIds: state.regeneratingMomentIds.filter((id) => id !== newMoment.id),
-                  failedMomentImageIds: [...new Set([...state.failedMomentImageIds, newMoment.id])],
-                }));
-              }
-            })();
-          }
-        }
       },
 
       generateMomentWithImage: (eventContent, mood, imageUrl) => {
@@ -873,70 +739,6 @@ export const useSocialStore = create<SocialState>()(
 
         set((state) => ({ moments: [newMoment, ...state.moments] }));
         setTimeout(() => get().triggerFriendInteractions(newMoment.id), 1000);
-      },
-
-      regenerateExistingMomentImages: async (limit = 4) => {
-        const comfyuiConfig = useSettingsStore.getState().getComfyUIConfig();
-        if (!comfyuiConfig.enabled) return;
-
-        const targetMoments = get()
-          .moments
-          .filter((moment) =>
-            !moment.isDeleted &&
-            moment.authorId === "xuwenjing" &&
-            moment.images.length === 0
-          )
-          .sort((a, b) => b.createdAt - a.createdAt)
-          .slice(0, limit);
-
-        if (targetMoments.length === 0) return;
-
-        set((state) => ({
-          regeneratingMomentIds: [
-            ...new Set([...state.regeneratingMomentIds, ...targetMoments.map((moment) => moment.id)]),
-          ],
-          failedMomentImageIds: state.failedMomentImageIds.filter(
-            (id) => !targetMoments.some((moment) => moment.id === id)
-          ),
-        }));
-
-        for (const moment of targetMoments) {
-          try {
-            const result = await generateMomentImage(
-              comfyuiConfig,
-              buildMomentImagePrompt(moment.content, moment.location)
-            );
-            if (result.success && result.imageUrl) {
-              const cachedPath = await cacheImageFromComfyUI(result.imageUrl, moment.id);
-              if (isLocalCachedPath(cachedPath)) {
-                set((state) => ({
-                  moments: state.moments.map((item) =>
-                    item.id === moment.id ? { ...item, images: [cachedPath] } : item
-                  ),
-                  regeneratingMomentIds: state.regeneratingMomentIds.filter((id) => id !== moment.id),
-                  failedMomentImageIds: state.failedMomentImageIds.filter((id) => id !== moment.id),
-                }));
-              } else {
-                console.error("[SocialStore] 旧图片缓存失败，标记为失败:", moment.id);
-                set((state) => ({
-                  regeneratingMomentIds: state.regeneratingMomentIds.filter((id) => id !== moment.id),
-                  failedMomentImageIds: [...new Set([...state.failedMomentImageIds, moment.id])],
-                }));
-              }
-            } else {
-              set((state) => ({
-                regeneratingMomentIds: state.regeneratingMomentIds.filter((id) => id !== moment.id),
-                failedMomentImageIds: [...new Set([...state.failedMomentImageIds, moment.id])],
-              }));
-            }
-          } catch (error) {
-            console.error(`[SocialStore] 重新生成旧朋友圈图片失败: ${moment.id}`, error);
-            set((state) => ({
-              regeneratingMomentIds: state.regeneratingMomentIds.filter((id) => id !== moment.id),
-              failedMomentImageIds: [...new Set([...state.failedMomentImageIds, moment.id])],
-            }));
-          }
-        }
       },
 
       tryAutoReply: (momentId, _commentContent) => {
@@ -1092,7 +894,6 @@ export const useSocialStore = create<SocialState>()(
         if (state.moments) {
           state.moments = state.moments.map((moment) => ({
             ...moment,
-            images: moment.images.filter((img) => !isComfyUITempUrl(img)),
             likes: moment.likes.filter((likeId) => validFriendIds.has(likeId) || likeId === "boss"),
             comments: moment.comments.filter((comment) => {
               // 过滤掉已删除的朋友ID

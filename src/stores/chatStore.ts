@@ -1,9 +1,11 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import { create } from "zustand";
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { Message, ChatMessage } from "@/services/api/types";
 import { AIAPIClient } from "@/services/api/client";
 import { useSettingsStore } from "./settingsStore";
 import { usePersonaStore } from "./personaStore";
+import { generateImage } from "@/services/imageGenService";
+import { acquireNsfwImage, getNsfwCategoryFromScene } from "@/engine/nsfwImageBank";
 import { summarizeHistory, generateConversationSummary } from "@/services/promptBuilder";
 import { REPLY_RULES, INTIMACY_RULES, AFTERGLOW_RULES } from "@/config/replyRules";
 import {
@@ -16,9 +18,6 @@ import {
 } from "@/services/db";
 import { extractMemoriesFromConversation } from "@/engine/memoryEngine";
 import { useDayScriptStore } from "./dayScriptStore";
-import { generateImage, generateDrawingForUser, generateSelfie } from "@/services/comfyui/imageGenerator";
-import { ImageScene } from "@/services/comfyui/types";
-import { cacheImageFromComfyUI, isLocalCachedPath } from "@/services/comfyui/imageCache";
 import {
   searchRelevantMemories,
   getRecentInteractions,
@@ -54,7 +53,7 @@ interface ChatState {
   appendMessageToConversation: (conversationId: string, message: Message) => void;
   setActiveConversation: (id: string) => void;
   deleteConversation: (id: string) => void;
-  sendMessage: (content: string, imageUrl?: string) => Promise<string | undefined>;
+  sendMessage: (content: string, imageUrl?: string) => Promise<{ text: string; imagePath?: string } | undefined>;
   getActiveConversation: () => Conversation | null;
   getMessages: () => Message[];
   triggerMemoryExtraction: () => Promise<void>;
@@ -540,7 +539,7 @@ export const useChatStore = create<ChatState>()(
             timestamp: userMsg.timestamp,
           }).catch(console.error);
 
-          return refusalMsg.id;
+          return { text: refusalMsg.content };
         }
 
         // 心情极差：标记需要简短冷淡回复（在后续 prompt 中处理）
@@ -586,7 +585,7 @@ export const useChatStore = create<ChatState>()(
             timestamp: userMsg.timestamp,
           }).catch(console.error);
 
-          return recoveryMsg.id;
+          return { text: recoveryMsg.content };
         }
 
         const settings = useSettingsStore.getState();
@@ -678,14 +677,7 @@ export const useChatStore = create<ChatState>()(
           console.log(
             `[路由追踪] 手动切换模式: ${isEnterAlternate ? "alternate" : "default"} -> ${routeProvider} (${routeModel})`
           );
-          return assistantMsg.content;
-        }
-
-        // 检测用户是否有生图意图
-        const imageScene = detectImageIntent(content);
-        if (imageScene) {
-          await handleImageGeneration(conversation!.id, content, imageScene);
-          return;
+          return { text: assistantMsg.content };
         }
 
         const routingDecision = resolveModelRoute(
@@ -711,7 +703,7 @@ export const useChatStore = create<ChatState>()(
             isLoading: false,
             streamingContent: "",
           }));
-          return assistantMsg.content;
+          return { text: assistantMsg.content };
         }
 
         let config;
@@ -799,7 +791,7 @@ export const useChatStore = create<ChatState>()(
             ),
             isLoading: false,
           }));
-          return assistantMsg.content;
+          return { text: assistantMsg.content };
         }
 
         try {
@@ -964,10 +956,67 @@ export const useChatStore = create<ChatState>()(
             set({ streamingContent: fullContent });
           }
 
+          // ====== Janet 生图触发逻辑 ======
+          let assistantImageUrl: string | undefined;
+
+          enum ImageIntent { NONE, DAILY, FLIRT, INTIMATE_REJECTED }
+
+          function decideImageIntent(responseText: string): ImageIntent {
+            const intimacyLevel = routingDecision.intimacyLevel;
+            if (intimacyLevel === "none") return ImageIntent.NONE;
+
+            const rejectedWords = ["性交", "插入", "裸体", "赤裸全身", "性行为", "make love", "fuck", "做爱"];
+            if (rejectedWords.some((w) => responseText.includes(w))) {
+              return ImageIntent.INTIMATE_REJECTED;
+            }
+
+            const flirtWords = ["内衣", "泳装", "洗澡", "浴缸", "拥抱", "贴近", "睡衣", "蕾丝", "吊带", "比基尼", "泳池", "海边", "束缚", "项圈"];
+            if (flirtWords.some((w) => responseText.includes(w))) {
+              return ImageIntent.FLIRT;
+            }
+
+            const dailyWords = ["吃饭", "咖啡", "看书", "出门", "穿搭", "散步", "公园", "天气", "逛街", "喝茶", "做饭", "工作"];
+            if (dailyWords.some((w) => responseText.includes(w)) || content.includes("穿搭") || content.includes("天气")) {
+              return ImageIntent.DAILY;
+            }
+
+            return ImageIntent.NONE;
+          }
+
+          const intent = decideImageIntent(fullContent);
+
+          if (intent === ImageIntent.DAILY) {
+            try {
+              const genResult = await generateImage({
+                ctx: { scene: fullContent.slice(0, 80), timeOfDay: "下午", mood: 3 },
+              });
+              if (genResult.success && genResult.localPath) {
+                assistantImageUrl = genResult.localPath;
+                console.log("[ImageGen] daily image generated:", assistantImageUrl);
+              }
+            } catch (imgErr) {
+              console.warn("[ImageGen] daily generation failed:", imgErr);
+            }
+          } else if (intent === ImageIntent.FLIRT) {
+            const category = getNsfwCategoryFromScene(fullContent) || "embrace";
+            try {
+              const localPath = await acquireNsfwImage(category);
+              if (localPath) {
+                assistantImageUrl = localPath;
+                console.log(`[ImageGen] flirt image acquired (${category}):`, assistantImageUrl);
+              }
+            } catch (imgErr) {
+              console.warn("[ImageGen] flirt image acquisition failed:", imgErr);
+            }
+          } else if (intent === ImageIntent.INTIMATE_REJECTED) {
+            fullContent += "\n\n（虽然很想给你看，但这个场景我画不出来…用文字陪你吧 💕）";
+          }
+
           const assistantMsg: Message = {
             id: (Date.now() + 1).toString(),
             role: "assistant",
             content: fullContent,
+            imageUrl: assistantImageUrl,
             provider: selectedProvider,
             model: selectedModel,
             timestamp: Date.now(),
@@ -1049,7 +1098,7 @@ export const useChatStore = create<ChatState>()(
             `[路由追踪] 当前回复使用的模型: ${selectedProvider} (${selectedModel}) | Intensity: ${routingDecision.peakIntensity} | NSFW: ${routingDecision.routeType}`
           );
 
-          return fullContent;
+          return { text: fullContent, imagePath: assistantImageUrl };
         } catch (error) {
           console.error("发送消息失败:", error);
           const errorMsg: Message = {
@@ -1167,158 +1216,3 @@ export const useChatStore = create<ChatState>()(
     }
   )
 );
-
-// 检测用户消息中的生图意图
-function detectImageIntent(content: string): ImageScene | null {
-  // 画画/插画相关
-  if (/画.*(?:一幅|一张|个|下)|(?:帮我|给我).*画|画.*画|插画|绘图/.test(content)) {
-    return "drawing";
-  }
-  
-  // 自拍相关
-  if (/自拍|拍.*(?:自己|照片|照)|来.*张.*(?:自拍|照)|看看.*你/.test(content)) {
-    return "selfie";
-  }
-  
-  // 朋友圈/日常照片
-  if (/朋友圈|日常|生活.*照|发.*图|看看.*(?:风景|环境|周围)/.test(content)) {
-    return "moment";
-  }
-  
-  // 朋友/闺蜜的照片
-  if (/苏然|晓夏|林晓夏|予薇|张予薇|意浓|陈意浓/.test(content) && /照片|看看|图|长什么样/.test(content)) {
-    return "friend";
-  }
-  
-  // 日记插画
-  if (/日记.*(?:插图|插画|配图)|画.*日记/.test(content)) {
-    return "diary";
-  }
-  
-  return null;
-}
-
-// 处理图片生成
-async function handleImageGeneration(
-  conversationId: string,
-  content: string,
-  scene: ImageScene
-): Promise<void> {
-  const settings = useSettingsStore.getState();
-  const comfyuiConfig = settings.getComfyUIConfig();
-  
-  if (!comfyuiConfig.enabled) {
-    const errorMsg: Message = {
-      id: Date.now().toString(),
-      role: "assistant",
-      content: "🎨 生图功能还没开启呢~ 去「设置」→「生图设置」里打开吧！",
-      timestamp: Date.now(),
-    };
-    useChatStore.getState().appendMessageToConversation(conversationId, errorMsg);
-    useChatStore.setState({ isLoading: false });
-    return;
-  }
-
-  // 场景对应的提示文案
-  const sceneMessages: Record<ImageScene, { loading: string; success: string; error: string }> = {
-    selfie: {
-      loading: "📸 正在拍照呢，摆个好看的pose~",
-      success: "拍好啦！看看怎么样~ 📷",
-      error: "😢 拍照失败了",
-    },
-    drawing: {
-      loading: "🎨 正在画画呢，稍等一下哦~",
-      success: "画好啦！希望你喜欢~ 💕",
-      error: "😢 画画失败了",
-    },
-    moment: {
-      loading: "📱 正在发朋友圈，配个图~",
-      success: "发好啦！来看看~ ✨",
-      error: "😢 图片生成失败了",
-    },
-    diary: {
-      loading: "📝 正在画日记插画~",
-      success: "插画画好啦~ 📖",
-      error: "😢 插画生成失败了",
-    },
-    friend: {
-      loading: "🔍 找找她的照片在哪...",
-      success: "找到了！给你看~",
-      error: "😢 没找到照片",
-    },
-  };
-
-  const msgs = sceneMessages[scene];
-
-  const loadingMsg: Message = {
-    id: Date.now().toString(),
-    role: "assistant",
-    content: msgs.loading,
-    timestamp: Date.now(),
-  };
-  useChatStore.getState().appendMessageToConversation(conversationId, loadingMsg);
-
-  try {
-    let result;
-    
-    if (scene === "drawing") {
-      const topic = content.replace(/画.*(?:一幅|一张|个|下)|(?:帮我|给我).*画|画.*画|插画|绘图/g, "").trim() || "beautiful scene";
-      result = await generateDrawingForUser(comfyuiConfig, topic);
-    } else if (scene === "selfie") {
-      result = await generateSelfie(comfyuiConfig);
-    } else if (scene === "friend") {
-      // 提取朋友名字并映射到静态资源
-      let friendImg = "";
-      // Tauri 中通过 tauri:// 协议或绝对路径访问可能需要特别处理，为了简单起见，如果前端放在 public/docs 下可以通过 /docs/assets 访问。
-      // 假设当前项目是将 docs 放在根目录，Vite 开发服务器默认可能无法访问。
-      // 为了让前端 img 标签能显示，我们尝试使用 @tauri-apps/api/core 的 convertFileSrc 或者直接发相对路径（需要将资源放到 public 下）。
-      // 考虑到你的文件结构，我们暂时用相对路径试试，如果图片加载失败再想办法。
-      if (content.includes("苏然")) friendImg = "/docs/assets/苏然.jpeg";
-      else if (content.includes("晓夏") || content.includes("林晓夏")) friendImg = "/docs/assets/林晓夏.jpeg";
-      else if (content.includes("予薇") || content.includes("张予薇")) friendImg = "/docs/assets/张予薇.jpeg";
-      else if (content.includes("意浓") || content.includes("陈意浓")) friendImg = "/docs/assets/陈意浓.jpeg";
-      
-      if (friendImg) {
-        // 直接返回静态图片路径，不走 ComfyUI 生成
-        result = { success: true, imageUrl: friendImg, promptId: "" };
-      } else {
-        result = { success: false, error: "没找到她的照片" };
-      }
-    } else {
-      result = await generateImage(comfyuiConfig, scene, {
-        content: content,
-      });
-    }
-
-    if (result.success && result.imageUrl) {
-      const cachedImageUrl = await cacheImageFromComfyUI(result.imageUrl, `chat-${Date.now()}`);
-      const displayUrl = isLocalCachedPath(cachedImageUrl) ? cachedImageUrl : result.imageUrl;
-      const imageMsg: Message = {
-        id: Date.now().toString(),
-        role: "assistant",
-        content: `![generated](${displayUrl})\n\n${msgs.success}`,
-        timestamp: Date.now(),
-      };
-      useChatStore.getState().appendMessageToConversation(conversationId, imageMsg);
-    } else {
-      const errorMsg: Message = {
-        id: Date.now().toString(),
-        role: "assistant",
-        content: `${msgs.error}: ${result.error || "未知错误"}`,
-        timestamp: Date.now(),
-      };
-      useChatStore.getState().appendMessageToConversation(conversationId, errorMsg);
-    }
-  } catch (error) {
-    console.error("[ChatStore] 图片生成失败:", error);
-    const errorMsg: Message = {
-      id: Date.now().toString(),
-      role: "assistant",
-      content: `${msgs.error}，要不再试一次？`,
-      timestamp: Date.now(),
-    };
-    useChatStore.getState().appendMessageToConversation(conversationId, errorMsg);
-  }
-
-  useChatStore.setState({ isLoading: false });
-}

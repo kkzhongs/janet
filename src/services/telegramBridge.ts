@@ -1,5 +1,6 @@
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useChatStore } from "@/stores/chatStore";
+import { readFile } from "@tauri-apps/plugin-fs";
 
 let pollingInterval: number | null = null;
 let lastUpdateId = 0;
@@ -118,16 +119,19 @@ async function handleIncomingMessage(chatId: string, token: string, text: string
   try {
     const chatStore = useChatStore.getState();
     
-    // 如果当前没有 activeConversation，先建一个
     if (!chatStore.activeConversationId) {
       chatStore.createConversation();
     }
 
-    // 调用 Janet 大脑生成回复
-    const replyText = await chatStore.sendMessage(text);
+    const result = await chatStore.sendMessage(text);
 
-    if (replyText) {
-      await sendTelegramMessage(chatId, token, replyText);
+    if (result) {
+      if (result.imagePath) {
+        await sendTelegramPhoto(chatId, token, result.imagePath);
+      }
+      if (result.text) {
+        await sendTelegramMessage(chatId, token, result.text);
+      }
     }
   } catch (error) {
     console.error("[TelegramBridge] Error handling message:", error);
@@ -154,5 +158,36 @@ async function sendTelegramMessage(chatId: string, token: string, text: string) 
     });
   } catch (error) {
     console.error("[TelegramBridge] Failed to send message back:", error);
+  }
+}
+
+async function sendTelegramPhoto(chatId: string, token: string, localPath: string) {
+  const settings = useSettingsStore.getState();
+  let rawProxy = settings.telegramProxyUrl || "https://api.telegram.org";
+  if (!/^https?:\/\//i.test(rawProxy)) {
+    rawProxy = "https://" + rawProxy;
+  }
+  const baseUrl = rawProxy.replace(/\/+$/, "");
+  const url = `${baseUrl}/bot${token}/sendPhoto`;
+
+  try {
+    const fileBytes = await readFile(localPath);
+    const blob = new Blob([fileBytes], { type: "image/png" });
+    const formData = new FormData();
+    formData.append("chat_id", chatId);
+    formData.append("photo", blob, "janet_photo.png");
+
+    const response = await fetch(url, {
+      method: "POST",
+      body: formData,
+    });
+    const data = await response.json();
+    if (!data.ok) {
+      console.error("[TelegramBridge] sendPhoto failed:", data.description);
+    } else {
+      console.log("[TelegramBridge] Photo sent successfully");
+    }
+  } catch (error) {
+    console.error("[TelegramBridge] Failed to send photo:", error);
   }
 }

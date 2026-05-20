@@ -28,7 +28,9 @@
       "identifier": "http:allow-fetch",
       "allow": [
         { "url": "http://127.0.0.1:*/**" },
-        { "url": "http://localhost:*/**" }
+        { "url": "http://localhost:*/**" },
+        { "url": "https://dashscope.aliyuncs.com/**" },
+        { "url": "https://dashscope-result-**.oss-cn-**.aliyuncs.com/**" }
       ]
     },
     "fs:default",
@@ -46,6 +48,10 @@
     },
     {
       "identifier": "fs:allow-read-file",
+      "allow": [{ "path": "$APPDATA/**" }]
+    },
+    {
+      "identifier": "fs:allow-read-dir",
       "allow": [{ "path": "$APPDATA/**" }]
     }
   ]

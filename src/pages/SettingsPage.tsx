@@ -1,9 +1,7 @@
-import { Settings, Key, Database, Bell, Palette, ExternalLink, Check, Image, Loader2, XCircle } from "lucide-react";
+import { Settings, Key, Database, Bell, Palette, ExternalLink, Check, Loader2, XCircle } from "lucide-react";
 import { useState } from "react";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { getModelsByProvider, PROVIDER_CONFIGS } from "@/services/api/providers";
-import { ComfyUIClient } from "@/services/comfyui/client";
-import { setAvailableModels } from "@/services/comfyui/workflows";
 import { AIAPIClient } from "@/services/api/client";
 
 import { testTelegramConnection } from "@/services/telegramBridge";
@@ -11,7 +9,6 @@ import { testTelegramConnection } from "@/services/telegramBridge";
 const tabs = [
   { id: "api", icon: Key, label: "API 设置" },
   { id: "memory", icon: Database, label: "记忆设置" },
-  { id: "comfyui", icon: Image, label: "生图设置" },
   { id: "notification", icon: Bell, label: "通信 (Bot)" },
   { id: "appearance", icon: Palette, label: "外观" },
 ];
@@ -31,8 +28,6 @@ export default function SettingsPage() {
   const [providerModelDrafts, setProviderModelDrafts] = useState<Record<string, string>>({});
   const [apiTestStatus, setApiTestStatus] = useState<Record<string, "idle" | "checking" | "success" | "error">>({});
   const [apiTestMessage, setApiTestMessage] = useState<Record<string, string>>({});
-  const [comfyuiStatus, setComfyuiStatus] = useState<"idle" | "checking" | "connected" | "disconnected">("idle");
-  const [comfyuiError, setComfyuiError] = useState("");
   const [telegramTestStatus, setTelegramTestStatus] = useState<"idle" | "checking" | "success" | "error">("idle");
   const [telegramTestMessage, setTelegramTestMessage] = useState("");
 
@@ -56,11 +51,6 @@ export default function SettingsPage() {
     toggleSemanticMemory,
     themeColor,
     setThemeColor,
-    comfyuiEnabled,
-    comfyuiBaseUrl,
-    setComfyUIEnabled,
-    setComfyUIBaseUrl,
-    getComfyUIConfig,
     telegramBotEnabled,
     telegramBotToken,
     telegramChatId,
@@ -151,31 +141,6 @@ export default function SettingsPage() {
 
   const safeModels = getModelsByProvider(safeRoute.provider);
   const nsfwModels = getModelsByProvider(nsfwRoute.provider);
-
-  const handleCheckComfyUI = async () => {
-    setComfyuiStatus("checking");
-    setComfyuiError("");
-    try {
-      const config = getComfyUIConfig();
-      const client = new ComfyUIClient(config);
-      const connected = await client.checkConnection();
-      
-      if (connected) {
-        // 连接成功后获取模型列表
-        const models = await client.getAvailableModels();
-        setAvailableModels(models);
-        console.log("[Settings] 已缓存模型列表:", models);
-      }
-      
-      setComfyuiStatus(connected ? "connected" : "disconnected");
-      if (!connected) {
-        setComfyuiError("无法连接到 ComfyUI，请确认已启动并检查地址");
-      }
-    } catch (e) {
-      setComfyuiStatus("disconnected");
-      setComfyuiError(e instanceof Error ? e.message : String(e));
-    }
-  };
 
   const handleTestTelegram = async () => {
     if (!telegramBotToken) {
@@ -603,97 +568,6 @@ export default function SettingsPage() {
                     />
                   </button>
                 </div>
-              </div>
-            </div>
-          )}
-
-          {activeTab === "comfyui" && (
-            <div className="max-w-xl">
-              <h2 className="text-lg font-medium text-gray-800 mb-4">
-                ComfyUI 生图设置
-              </h2>
-              <p className="text-sm text-gray-500 mb-4">
-                使用本地 ComfyUI 为 Janet 生成朋友圈配图、插画等
-              </p>
-
-              <div className="space-y-4">
-                <div className="flex items-center justify-between p-4 bg-white border border-gray-200 rounded-xl">
-                  <div>
-                    <h3 className="font-medium text-gray-800">启用生图</h3>
-                    <p className="text-sm text-gray-500">
-                      开启后 Janet 可以发带图的朋友圈、画画给你
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setComfyUIEnabled(!comfyuiEnabled)}
-                    className={`w-11 h-6 rounded-full relative cursor-pointer transition-colors ${
-                      comfyuiEnabled ? "bg-janet-500" : "bg-gray-300"
-                    }`}
-                  >
-                    <div
-                      className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${
-                        comfyuiEnabled ? "right-1" : "left-1"
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {comfyuiEnabled && (
-                  <>
-                    <div className="p-4 bg-white border border-gray-200 rounded-xl">
-                      <label className="block text-sm font-medium text-gray-700 mb-2">
-                        ComfyUI 地址
-                      </label>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={comfyuiBaseUrl}
-                          onChange={(e) => setComfyUIBaseUrl(e.target.value)}
-                          placeholder="http://127.0.0.1:8188"
-                          className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-janet-400"
-                        />
-                        <button
-                          onClick={handleCheckComfyUI}
-                          disabled={comfyuiStatus === "checking"}
-                          className="px-4 py-2 text-sm bg-janet-500 text-white rounded-lg hover:bg-janet-600 disabled:opacity-50 flex items-center gap-1"
-                        >
-                          {comfyuiStatus === "checking" ? (
-                            <>
-                              <Loader2 size={14} className="animate-spin" />
-                              检测中
-                            </>
-                          ) : (
-                            "测试连接"
-                          )}
-                        </button>
-                      </div>
-
-                      {comfyuiStatus === "connected" && (
-                        <p className="text-xs text-green-600 mt-2 flex items-center gap-1">
-                          <Check size={12} /> ComfyUI 连接成功
-                        </p>
-                      )}
-                      {comfyuiStatus === "disconnected" && (
-                        <p className="text-xs text-red-500 mt-2 flex items-center gap-1">
-                          <XCircle size={12} />
-                          {comfyuiError || "无法连接到 ComfyUI"}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="p-4 bg-janet-50 border border-janet-200 rounded-xl">
-                      <h3 className="font-medium text-gray-800 mb-2">
-                        使用说明
-                      </h3>
-                      <ul className="text-sm text-gray-600 space-y-1">
-                        <li>1. 确保 ComfyUI 已启动（默认端口 8188）</li>
-                        <li>2. 工作流使用 SDXL 标准管线，请确保已安装 SDXL 模型</li>
-                        <li>3. 启用后 Janet 发朋友圈时会自动生成配图</li>
-                        <li>4. 你也可以让 Janet "画一幅画"，她会调用 ComfyUI 生成</li>
-                      </ul>
-                    </div>
-                  </>
-                )}
               </div>
             </div>
           )}
