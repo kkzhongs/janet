@@ -6,12 +6,13 @@ import { lifeEngine } from "@/engine/lifeEngine";
 import { thinkAndReply } from "@/engine/thoughtChain";
 import { useSocialStore } from "@/stores/socialStore";
 import MarkdownRenderer from "@/components/MarkdownRenderer";
+import { convertFileSrc } from "@tauri-apps/api/core";
 
 export default function ChatPage() {
   const [input, setInput] = useState("");
   const [showThinking, setShowThinking] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [pendingImage, setPendingImage] = useState<{ blobUrl: string; file: File } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -33,15 +34,38 @@ export default function ChatPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, streamingContent]);
 
+  // 清理 blob URL
+  useEffect(() => {
+    return () => {
+      messages.forEach((m) => {
+        if (m.imageUrl?.startsWith("blob:")) {
+          URL.revokeObjectURL(m.imageUrl);
+        }
+      });
+      if (pendingImage?.blobUrl) {
+        URL.revokeObjectURL(pendingImage.blobUrl);
+      }
+    };
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if ((!input.trim() && !selectedImage) || isLoading) return;
+    if ((!input.trim() && !pendingImage) || isLoading) return;
 
     const userMsg = input.trim() || "请看看这张图片";
-    const imageToSend = selectedImage;
+
+    let imageBase64: string | undefined;
+    let displayImageUrl: string | undefined;
+    if (pendingImage) {
+      try {
+        imageBase64 = await fileToBase64(pendingImage.file);
+        displayImageUrl = pendingImage.blobUrl;
+      } catch (err) {
+        console.error("[ChatPage] Failed to convert image to base64:", err);
+      }
+    }
     
     setInput("");
-    setSelectedImage(null);
 
     // 更新用户关系
     updateUserRelation({
@@ -70,7 +94,11 @@ export default function ChatPage() {
     }
 
     // 发送消息（使用原有的sendMessage，并带上图片）
-    await sendMessage(userMsg, imageToSend || undefined);
+    await sendMessage(userMsg, displayImageUrl || undefined, imageBase64);
+
+    if (pendingImage) {
+      setPendingImage(null);
+    }
   };
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -86,23 +114,27 @@ export default function ChatPage() {
   };
 
   const processImageFile = (file: File) => {
-    // 限制文件大小为 1MB，防止 Base64 把 localStorage 撑爆
-    if (file.size > 1 * 1024 * 1024) {
-      alert("为了系统稳定，请选择小于 1MB 的图片");
-      return;
-    }
-
     if (!file.type.startsWith("image/")) {
       alert("请选择有效的图片文件");
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      setSelectedImage(event.target?.result as string);
-    };
-    reader.readAsDataURL(file);
+    if (pendingImage) {
+      URL.revokeObjectURL(pendingImage.blobUrl);
+    }
+
+    const blobUrl = URL.createObjectURL(file);
+    setPendingImage({ blobUrl, file });
   };
+
+  function fileToBase64(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
 
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const items = e.clipboardData?.items;
@@ -284,9 +316,18 @@ export default function ChatPage() {
             const textContent = !isUser && imageUrl ? removeImageMarkdown(msg.content) : msg.content;
             const blocks = isUser ? [{ type: 'text', content: msg.content }] : splitMessageBlocks(textContent);
 
+            let assistantImageSrc: string | null = null;
+            if (!isUser && msg.imageUrl) {
+              try {
+                assistantImageSrc = convertFileSrc(msg.imageUrl);
+              } catch {
+                assistantImageSrc = msg.imageUrl;
+              }
+            }
+
             return (
               <div key={msg.id} className="flex flex-col gap-2">
-                {/* 图片消息 - 单独显示 */}
+                {/* 用户发送的图片 */}
                 {(isUser && msg.imageUrl) && (
                   <div className="flex gap-3 justify-end mb-1">
                     <div className="max-w-[70%]">
@@ -300,6 +341,22 @@ export default function ChatPage() {
                   </div>
                 )}
                 
+                {/* Janet 生成的图片（msg.imageUrl 本地路径） */}
+                {!isUser && assistantImageSrc && (
+                  <div className="flex gap-3 justify-start">
+                    <div className="w-8 flex-shrink-0" />
+                    <div className="max-w-[70%]">
+                      <img 
+                        src={assistantImageSrc} 
+                        alt="Janet的照片"
+                        className="rounded-xl shadow-md cursor-pointer hover:shadow-lg transition-shadow max-w-full"
+                        onClick={() => setPreviewImage(assistantImageSrc!)}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Janet 回复中的 markdown 图片 */}
                 {!isUser && imageUrl && (
                   <div className="flex gap-3 justify-start">
                     <div className="w-8 flex-shrink-0" />
@@ -392,7 +449,7 @@ export default function ChatPage() {
                     <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: "150ms" }} />
                     <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: "300ms" }} />
                   </div>
-                  <span className="text-xs">{selectedImage ? `${profile.name}正在看图...` : `${profile.name}正在回复...`}</span>
+                  <span className="text-xs">{pendingImage ? `${profile.name}正在看图...` : `${profile.name}正在回复...`}</span>
                 </div>
               </div>
             </div>
@@ -415,12 +472,15 @@ export default function ChatPage() {
 
         {/* 输入区域 */}
         <div className="px-4 py-3 bg-white border-t border-gray-200 flex flex-col">
-          {selectedImage && (
+          {pendingImage && (
             <div className="mb-3 flex items-start">
               <div className="relative inline-block">
-                <img src={selectedImage} alt="已选择" className="h-20 w-auto rounded-lg object-cover border border-gray-200" />
+                <img src={pendingImage.blobUrl} alt="已选择" className="h-20 w-auto rounded-lg object-cover border border-gray-200" />
                 <button
-                  onClick={() => setSelectedImage(null)}
+                  onClick={() => {
+                    URL.revokeObjectURL(pendingImage.blobUrl);
+                    setPendingImage(null);
+                  }}
                   className="absolute -top-2 -right-2 bg-white rounded-full p-0.5 shadow hover:bg-gray-100 text-gray-500"
                 >
                   <X size={16} />
@@ -449,12 +509,12 @@ export default function ChatPage() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onPaste={handlePaste}
-              placeholder={selectedImage ? "给图片添加描述..." : `给${profile.name}发消息...`}
+              placeholder={pendingImage ? "给图片添加描述..." : `给${profile.name}发消息...`}
               className="flex-1 px-4 py-2.5 bg-gray-100 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-janet-400"
             />
             <button
               type="submit"
-              disabled={(!input.trim() && !selectedImage) || isLoading}
+              disabled={(!input.trim() && !pendingImage) || isLoading}
               className="px-4 py-2.5 bg-janet-500 text-white rounded-xl hover:bg-janet-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Send size={18} />

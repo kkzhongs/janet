@@ -130,15 +130,22 @@ export class AIAPIClient {
           },
         };
       }
-      default:
-        // OpenAI 格式，支持多模态
+      default: {
+        const isDeepseek = this.config.provider === "deepseek" ||
+          (this.config.baseUrl || "").toLowerCase().includes("deepseek");
+
         const messages = request.messages.map((m) => {
           if (m.imageUrl) {
-            // 如果存在 imageUrl，说明是多模态消息，转为 array 格式
+            if (isDeepseek) {
+              return {
+                role: m.role,
+                content: typeof m.content === "string" ? m.content : "[图片]",
+              };
+            }
             return {
               role: m.role,
               content: [
-                { type: "text", text: m.content },
+                { type: "text", text: typeof m.content === "string" ? m.content : "" },
                 {
                   type: "image_url",
                   image_url: { url: m.imageUrl },
@@ -146,7 +153,16 @@ export class AIAPIClient {
               ],
             };
           }
-          // 纯文本消息
+          if (isDeepseek && Array.isArray(m.content)) {
+            const textParts = m.content
+              .filter((c: any) => c.type === "text")
+              .map((c: any) => c.text)
+              .join("\n");
+            return {
+              role: m.role,
+              content: textParts || "[图片]",
+            };
+          }
           return {
             role: m.role,
             content: m.content,
@@ -175,6 +191,7 @@ export class AIAPIClient {
         }
 
         return payload;
+      }
     }
   }
 

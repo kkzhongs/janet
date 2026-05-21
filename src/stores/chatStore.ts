@@ -1,5 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import { create } from "zustand";
-import { persist } from "zustand/middleware";
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import { create } from "zustand";
 import { Message, ChatMessage } from "@/services/api/types";
 import { AIAPIClient } from "@/services/api/client";
 import { useSettingsStore } from "./settingsStore";
@@ -8,6 +7,13 @@ import { generateImage } from "@/services/imageGenService";
 import { acquireNsfwImage, getNsfwCategoryFromScene } from "@/engine/nsfwImageBank";
 import { summarizeHistory, generateConversationSummary } from "@/services/promptBuilder";
 import { REPLY_RULES, INTIMACY_RULES, AFTERGLOW_RULES } from "@/config/replyRules";
+import {
+  saveConversation,
+  loadAllConversations,
+  deleteConversation as deleteConversationFromDb,
+  migrateFromLocalStorage,
+  StoredConversation,
+} from "@/services/chatPersistence";
 import {
   addChatMessage,
   addEvent,
@@ -53,7 +59,7 @@ interface ChatState {
   appendMessageToConversation: (conversationId: string, message: Message) => void;
   setActiveConversation: (id: string) => void;
   deleteConversation: (id: string) => void;
-  sendMessage: (content: string, imageUrl?: string) => Promise<{ text: string; imagePath?: string } | undefined>;
+  sendMessage: (content: string, imageUrl?: string, imageBase64?: string) => Promise<{ text: string; imagePath?: string } | undefined>;
   getActiveConversation: () => Conversation | null;
   getMessages: () => Message[];
   triggerMemoryExtraction: () => Promise<void>;
@@ -393,9 +399,56 @@ async function buildTimelineContextForDate(date: string): Promise<string | null>
   return sections.join("\n");
 }
 
+function conversationToStored(c: Conversation): StoredConversation {
+  return {
+    id: c.id,
+    title: c.title,
+    messages: c.messages.map(m => {
+      const stored: StoredConversation["messages"][0] = {
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        provider: m.provider,
+        model: m.model,
+        timestamp: m.timestamp,
+        name: m.name,
+      };
+      if (m.imageUrl && !m.imageUrl.startsWith("data:image") && !m.imageUrl.startsWith("blob:")) {
+        stored.imageRef = m.imageUrl;
+      }
+      return stored;
+    }),
+    createdAt: c.createdAt,
+    updatedAt: c.updatedAt,
+    model: c.model,
+    provider: c.provider,
+    manualRouteMode: c.manualRouteMode,
+    nsfwTurnsRemaining: c.nsfwTurnsRemaining,
+    intimacyLevel: c.intimacyLevel,
+    peakIntensity: c.peakIntensity,
+    afterglowTurnsRemaining: c.afterglowTurnsRemaining,
+    lastExtractedLength: c.lastExtractedLength,
+    userTurnCount: c.userTurnCount,
+  };
+}
+
+function scheduleSave(conversations: Conversation[]) {
+  for (const conv of conversations) {
+    saveConversation(conversationToStored(conv)).catch(e =>
+      console.error("[ChatStore] Failed to save conversation:", conv.id, e)
+    );
+  }
+}
+
 export const useChatStore = create<ChatState>()(
-  persist(
-    (set, get) => ({
+  (set, get) => {
+    const autoSaveSet: typeof set = (partial) => {
+      set(partial);
+      const { conversations } = get();
+      scheduleSave(conversations);
+    };
+
+    return {
       conversations: [],
       activeConversationId: null,
       isLoading: false,
@@ -419,7 +472,7 @@ export const useChatStore = create<ChatState>()(
           afterglowTurnsRemaining: 0,
           lastExtractedLength: 0,
         };
-        set((state) => ({
+        autoSaveSet((state) => ({
           conversations: [conversation, ...state.conversations],
           activeConversationId: id,
         }));
@@ -430,7 +483,7 @@ export const useChatStore = create<ChatState>()(
         const existing = get().conversations.find((c) => c.title === title);
         if (existing) {
           if (activate) {
-            set({ activeConversationId: existing.id });
+            autoSaveSet({ activeConversationId: existing.id });
           }
           return existing.id;
         }
@@ -452,7 +505,7 @@ export const useChatStore = create<ChatState>()(
           afterglowTurnsRemaining: 0,
           lastExtractedLength: 0,
         };
-        set((state) => ({
+        autoSaveSet((state) => ({
           conversations: [conversation, ...state.conversations],
           activeConversationId: activate ? id : state.activeConversationId,
         }));
@@ -460,7 +513,7 @@ export const useChatStore = create<ChatState>()(
       },
 
       appendMessageToConversation: (conversationId, message) => {
-        set((state) => ({
+        autoSaveSet((state) => ({
           conversations: state.conversations.map((c) =>
             c.id === conversationId
               ? {
@@ -474,20 +527,23 @@ export const useChatStore = create<ChatState>()(
       },
 
       setActiveConversation: (id) => {
-        set({ activeConversationId: id });
+        autoSaveSet({ activeConversationId: id });
       },
 
       deleteConversation: (id) => {
-        set((state) => ({
+        autoSaveSet((state) => ({
           conversations: state.conversations.filter((c) => c.id !== id),
           activeConversationId:
             state.activeConversationId === id
               ? null
               : state.activeConversationId,
         }));
+        deleteConversationFromDb(id).catch(e =>
+          console.error("[ChatStore] Failed to delete conversation from DB:", id, e)
+        );
       },
 
-      sendMessage: async (content: string, imageUrl?: string) => {
+      sendMessage: async (content: string, imageUrl?: string, imageBase64?: string) => {
         const state = get();
         let conversation = state.getActiveConversation();
 
@@ -521,7 +577,7 @@ export const useChatStore = create<ChatState>()(
             timestamp: Date.now(),
           };
 
-          set((state) => ({
+          autoSaveSet((state) => ({
             conversations: state.conversations.map((c) =>
               c.id === conversation!.id
                 ? { ...c, messages: [...c.messages, userMsg, refusalMsg], updatedAt: Date.now() }
@@ -567,7 +623,7 @@ export const useChatStore = create<ChatState>()(
             timestamp: Date.now(),
           };
 
-          set((state) => ({
+          autoSaveSet((state) => ({
             conversations: state.conversations.map((c) =>
               c.id === conversation!.id
                 ? { ...c, messages: [...c.messages, userMsg, recoveryMsg], updatedAt: Date.now() }
@@ -600,7 +656,7 @@ export const useChatStore = create<ChatState>()(
         };
 
         // 添加用户消息
-        set((state) => ({
+        autoSaveSet((state) => ({
           conversations: state.conversations.map((c) =>
             c.id === conversation!.id
               ? {
@@ -654,7 +710,7 @@ export const useChatStore = create<ChatState>()(
             timestamp: Date.now(),
           };
 
-          set((state) => ({
+          autoSaveSet((state) => ({
             conversations: state.conversations.map((c) =>
               c.id === conversation!.id
                 ? {
@@ -686,7 +742,7 @@ export const useChatStore = create<ChatState>()(
           settings.nsfwRoutingEnabled
         );
 
-        if (imageUrl && !settings.visionApiKey) {
+        if (imageBase64 && !settings.visionApiKey) {
           const assistantMsg: Message = {
             id: (Date.now() + 1).toString(),
             role: "assistant",
@@ -694,7 +750,7 @@ export const useChatStore = create<ChatState>()(
               "⚠️ 你发送了一张图片，但还没有在设置里配置多模态视觉 API Key，或者使用支持多模态的默认模型。请前往「设置」配置后再试。",
             timestamp: Date.now(),
           };
-          set((state) => ({
+          autoSaveSet((state) => ({
             conversations: state.conversations.map((c) =>
               c.id === conversation!.id
                 ? { ...c, messages: [...c.messages, assistantMsg] }
@@ -712,7 +768,7 @@ export const useChatStore = create<ChatState>()(
 
           // 只有当且仅当当前这句话确实带有图片时，才使用视觉大模型
           // 不再受历史记录影响，防止发送纯文字时误触发 Qwen 导致 500 错误
-          const isVisionRequest = !!imageUrl && !!settings.visionApiKey;
+          const isVisionRequest = !!imageBase64 && !!settings.visionApiKey;
           
           if (isVisionRequest) {
             // 如果有图片，且配置了视觉大模型，则走视觉路由
@@ -755,6 +811,29 @@ export const useChatStore = create<ChatState>()(
             selectedModel = selectedRoute.model;
           }
 
+        if (isVisionRequest) {
+          const visionUrl = (settings.visionApiUrl || "").toLowerCase();
+          const isDeepseekVision = settings.visionProvider === "deepseek" || visionUrl.includes("deepseek");
+          if (isDeepseekVision) {
+            const assistantMsg: Message = {
+              id: (Date.now() + 1).toString(),
+              role: "assistant",
+              content: "⚠️ DeepSeek 不支持图片输入。请在「设置」→「视觉模型」中将提供商改为「阿里云百炼」或「智谱 GLM」，并填入对应的 API Key。",
+              timestamp: Date.now(),
+            };
+            autoSaveSet((state) => ({
+              conversations: state.conversations.map((c) =>
+                c.id === conversation!.id
+                  ? { ...c, messages: [...c.messages, assistantMsg] }
+                  : c
+              ),
+              isLoading: false,
+              streamingContent: "",
+            }));
+            return { text: assistantMsg.content };
+          }
+        }
+
         if (!config) {
           const assistantMsg: Message = {
             id: (Date.now() + 1).toString(),
@@ -763,7 +842,7 @@ export const useChatStore = create<ChatState>()(
               "⚠️ 还没有配置 API。请前往「设置」→「API 设置」中配置你的 API。",
             timestamp: Date.now(),
           };
-          set((state) => ({
+          autoSaveSet((state) => ({
             conversations: state.conversations.map((c) =>
               c.id === conversation!.id
                 ? { ...c, messages: [...c.messages, assistantMsg] }
@@ -783,7 +862,7 @@ export const useChatStore = create<ChatState>()(
               "⚠️ 还没有配置 API Key。请前往「设置」→「API 设置」中配置你的 API Key。",
             timestamp: Date.now(),
           };
-          set((state) => ({
+          autoSaveSet((state) => ({
             conversations: state.conversations.map((c) =>
               c.id === conversation!.id
                 ? { ...c, messages: [...c.messages, assistantMsg] }
@@ -908,11 +987,13 @@ export const useChatStore = create<ChatState>()(
           }
 
           // 构建消息列表，添加 System Prompt
+          const providerSupportsVision = selectedProvider !== "deepseek" &&
+            !(config.baseUrl || "").toLowerCase().includes("deepseek");
+
           const messages: ChatMessage[] = [
             { role: "system", content: systemPrompt },
             ...safeHistory.map((m) => {
-              // 如果是视觉请求，且有图片，按多模态格式组装
-              if (isVisionRequest && m.imageUrl) {
+              if (isVisionRequest && providerSupportsVision && m.imageUrl && !m.imageUrl.startsWith("blob:")) {
                 return {
                   role: m.role as "user" | "assistant",
                   content: [
@@ -921,8 +1002,6 @@ export const useChatStore = create<ChatState>()(
                   ],
                 };
               }
-              // 如果是普通文本请求，或者这条消息没有图片，只发送纯文本
-              // 绝对不能给纯文本模型（如 DeepSeek/Ollama）发送 image_url，否则会报 500 错误
               return {
                 role: m.role as "user" | "assistant",
                 content: m.content || "[图片]",
@@ -930,14 +1009,16 @@ export const useChatStore = create<ChatState>()(
             }),
           ];
           
-          if (imageUrl) {
+          if (imageBase64 && providerSupportsVision) {
             messages.push({
               role: "user",
               content: [
                 { type: "text", text: content || "请看看这张图片" },
-                { type: "image_url", image_url: { url: imageUrl } },
+                { type: "image_url", image_url: { url: imageBase64 } },
               ],
             });
+          } else if (imageBase64) {
+            messages.push({ role: "user", content: content || "[用户发送了一张图片，但当前模型不支持图片输入]" });
           } else {
             messages.push({ role: "user", content });
           }
@@ -959,33 +1040,54 @@ export const useChatStore = create<ChatState>()(
           // ====== Janet 生图触发逻辑 ======
           let assistantImageUrl: string | undefined;
 
-          enum ImageIntent { NONE, DAILY, FLIRT, INTIMATE_REJECTED }
+          enum ImageIntent { NONE, DAILY, FLIRT, INTIMATE_REJECTED, USER_REQUEST }
 
-          function decideImageIntent(responseText: string): ImageIntent {
-            const intimacyLevel = routingDecision.intimacyLevel;
-            if (intimacyLevel === "none") return ImageIntent.NONE;
+          function decideImageIntent(userInput: string, responseText: string): ImageIntent {
+            const photoRequestKeywords = /拍给我看|自拍|发张照片|发张自拍|拍一张|拍个照|给我看看|看看你|发照片|发个照片|来张照片|来张自拍|拍给我|照片给我|发个自拍|自拍一张|自拍一张给我|让我看看你|看看你长什么样|你长什么样|你穿什么|你今天穿什么|你今天什么样子|你现在什么样子|你现在在干嘛|你在干嘛呢|你在做什么|你在哪|你现在在哪|给我看|看看|露个脸|露脸|秀一下|show me|photo|selfie|pic|picture/i;
+            if (photoRequestKeywords.test(userInput)) {
+              return ImageIntent.USER_REQUEST;
+            }
 
             const rejectedWords = ["性交", "插入", "裸体", "赤裸全身", "性行为", "make love", "fuck", "做爱"];
             if (rejectedWords.some((w) => responseText.includes(w))) {
               return ImageIntent.INTIMATE_REJECTED;
             }
 
-            const flirtWords = ["内衣", "泳装", "洗澡", "浴缸", "拥抱", "贴近", "睡衣", "蕾丝", "吊带", "比基尼", "泳池", "海边", "束缚", "项圈"];
-            if (flirtWords.some((w) => responseText.includes(w))) {
-              return ImageIntent.FLIRT;
+            const intimacyLevel = routingDecision.intimacyLevel;
+            if (intimacyLevel !== "none") {
+              const flirtWords = ["内衣", "泳装", "洗澡", "浴缸", "拥抱", "贴近", "睡衣", "蕾丝", "吊带", "比基尼", "泳池", "海边", "束缚", "项圈"];
+              if (flirtWords.some((w) => responseText.includes(w))) {
+                return ImageIntent.FLIRT;
+              }
             }
 
             const dailyWords = ["吃饭", "咖啡", "看书", "出门", "穿搭", "散步", "公园", "天气", "逛街", "喝茶", "做饭", "工作"];
-            if (dailyWords.some((w) => responseText.includes(w)) || content.includes("穿搭") || content.includes("天气")) {
+            if (dailyWords.some((w) => responseText.includes(w)) || userInput.includes("穿搭") || userInput.includes("天气")) {
               return ImageIntent.DAILY;
             }
 
             return ImageIntent.NONE;
           }
 
-          const intent = decideImageIntent(fullContent);
+          const intent = decideImageIntent(content, fullContent);
+          console.log("[ImageGen] intent:", ImageIntent[intent], "| user:", content.slice(0, 30));
 
-          if (intent === ImageIntent.DAILY) {
+          if (intent === ImageIntent.USER_REQUEST) {
+            try {
+              const scene = content.length > 60 ? content.slice(0, 60) : `Janet ${content}`;
+              const genResult = await generateImage({
+                ctx: { scene, timeOfDay: "下午", mood: 3 },
+              });
+              if (genResult.success && genResult.localPath) {
+                assistantImageUrl = genResult.localPath;
+                console.log("[ImageGen] user-request image generated:", assistantImageUrl);
+              } else {
+                console.warn("[ImageGen] user-request generation failed:", genResult.error);
+              }
+            } catch (imgErr) {
+              console.warn("[ImageGen] user-request generation exception:", imgErr);
+            }
+          } else if (intent === ImageIntent.DAILY) {
             try {
               const genResult = await generateImage({
                 ctx: { scene: fullContent.slice(0, 80), timeOfDay: "下午", mood: 3 },
@@ -1047,7 +1149,7 @@ export const useChatStore = create<ChatState>()(
             totalConversations: personaStoreForUpdate.userRelation.totalConversations + 1,
           });
 
-          set((state) => ({
+          autoSaveSet((state) => ({
             conversations: state.conversations.map((c) =>
               c.id === conversation!.id
                 ? {
@@ -1101,15 +1203,19 @@ export const useChatStore = create<ChatState>()(
           return { text: fullContent, imagePath: assistantImageUrl };
         } catch (error) {
           console.error("发送消息失败:", error);
+          let errorText = `❌ 请求失败: ${error instanceof Error ? error.message : "未知错误"}`;
+          if (error instanceof Error && error.message.includes("data_inspection_failed")) {
+            errorText = "⚠️ 视觉模型的内容安全审核拦截了这张图片（阿里云不支持 NSFW 图片）。请发送普通图片，或纯文字聊天。";
+          }
           const errorMsg: Message = {
             id: (Date.now() + 1).toString(),
             role: "assistant",
-            content: `❌ 请求失败: ${error instanceof Error ? error.message : "未知错误"}`,
+            content: errorText,
             provider: selectedProvider,
             model: selectedModel,
             timestamp: Date.now(),
           };
-          set((state) => ({
+          autoSaveSet((state) => ({
             conversations: state.conversations.map((c) =>
               c.id === conversation!.id
                 ? { ...c, messages: [...c.messages, errorMsg] }
@@ -1118,7 +1224,6 @@ export const useChatStore = create<ChatState>()(
             isLoading: false,
             streamingContent: "",
           }));
-          throw error;
         }
       },
 
@@ -1173,7 +1278,7 @@ export const useChatStore = create<ChatState>()(
           }
 
           // 更新最后提取的长度
-          set((state) => ({
+          autoSaveSet((state) => ({
             conversations: state.conversations.map((c) =>
               c.id === conversation.id
                 ? { ...c, lastExtractedLength: c.messages.length }
@@ -1184,35 +1289,44 @@ export const useChatStore = create<ChatState>()(
           console.error("Memory extraction failed:", error);
         }
       },
-    }),
-    {
-      name: "janet-chat",
-      merge: (persisted, current) => {
-        const persistedState = (persisted as Partial<ChatState>) || {};
-        const conversations = (persistedState.conversations || current.conversations).map((conversation) => ({
-          ...conversation,
-          // 清理持久化存储中的大体积 Base64 图片，防止 localStorage 爆栈 (QuotaExceededError)
-          messages: conversation.messages.map(m => {
-            if (m.imageUrl && m.imageUrl.startsWith("data:image")) {
-              return { ...m, imageUrl: undefined, content: "[图片已过期]" };
-            }
-            return m;
-          }),
-          nsfwTurnsRemaining: conversation.nsfwTurnsRemaining ?? 0,
-          intimacyLevel: conversation.intimacyLevel ?? "none",
-          peakIntensity: conversation.peakIntensity ?? 0,
-          afterglowTurnsRemaining: conversation.afterglowTurnsRemaining ?? 0,
-        }));
-        return {
-          ...current,
-          ...persistedState,
-          conversations,
-        };
-      },
-      partialize: (state) => ({
-        conversations: state.conversations,
-        activeConversationId: state.activeConversationId,
-      }),
-    }
-  )
+    };
+  }
 );
+
+export async function initChatStore() {
+  try {
+    await migrateFromLocalStorage();
+    const stored = await loadAllConversations();
+    const conversations: Conversation[] = stored.map(s => ({
+      id: s.id,
+      title: s.title,
+      messages: s.messages.map(m => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        imageUrl: m.imageRef,
+        provider: m.provider,
+        model: m.model,
+        timestamp: m.timestamp,
+        name: m.name,
+      })),
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt,
+      model: s.model,
+      provider: s.provider,
+      manualRouteMode: s.manualRouteMode,
+      nsfwTurnsRemaining: s.nsfwTurnsRemaining ?? 0,
+      intimacyLevel: s.intimacyLevel ?? "none",
+      peakIntensity: s.peakIntensity ?? 0,
+      afterglowTurnsRemaining: s.afterglowTurnsRemaining ?? 0,
+      lastExtractedLength: s.lastExtractedLength,
+      userTurnCount: s.userTurnCount,
+    }));
+
+    const activeId = conversations.length > 0 ? conversations[0].id : null;
+    useChatStore.setState({ conversations, activeConversationId: activeId });
+    console.log(`[ChatStore] Loaded ${conversations.length} conversations from IndexedDB`);
+  } catch (e) {
+    console.error("[ChatStore] initChatStore failed:", e);
+  }
+}

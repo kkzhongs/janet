@@ -17,7 +17,7 @@ import {
   generateTodayDiaryDraft,
 } from "./engine/diaryEngine";
 
-import { useChatStore } from "./stores/chatStore";
+import { useChatStore, initChatStore } from "./stores/chatStore";
 import { useSettingsStore } from "./stores/settingsStore";
 
 function getDateStr(date: Date) {
@@ -47,9 +47,10 @@ function App() {
   const currentDateRef = useRef(getDateStr(new Date()));
 
   useEffect(() => {
-    // 应用启动时，先执行一次离线生活追溯
-    executeCatchUp().then(() => {
-      generateMissingDiaries().catch(console.error);
+    initChatStore().then(() => {
+      executeCatchUp().then(() => {
+        generateMissingDiaries().catch(console.error);
+      });
     });
 
     // 订阅 settings 的变化，动态启停 Telegram

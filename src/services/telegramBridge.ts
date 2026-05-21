@@ -1,6 +1,7 @@
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useChatStore } from "@/stores/chatStore";
 import { readFile } from "@tauri-apps/plugin-fs";
+import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 
 let pollingInterval: number | null = null;
 let lastUpdateId = 0;
@@ -33,7 +34,7 @@ export async function testTelegramConnection(token: string, proxyUrl?: string) {
   const baseUrl = rawProxy.replace(/\/+$/, "");
   const url = `${baseUrl}/bot${token}/getMe`;
   try {
-    const response = await fetch(url);
+    const response = await tauriFetch(url);
     if (!response.ok) {
       throw new Error(`HTTP Error: ${response.status}`);
     }
@@ -68,7 +69,7 @@ async function pollTelegram() {
   const url = `${baseUrl}/bot${token}/getUpdates?offset=${lastUpdateId + 1}&timeout=2`;
 
   try {
-    const response = await fetch(url);
+    const response = await tauriFetch(url);
     if (!response.ok) {
       isPolling = false;
       return;
@@ -148,7 +149,7 @@ async function sendTelegramMessage(chatId: string, token: string, text: string) 
   const baseUrl = rawProxy.replace(/\/+$/, "");
   const url = `${baseUrl}/bot${token}/sendMessage`;
   try {
-    await fetch(url, {
+    await tauriFetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -171,13 +172,14 @@ async function sendTelegramPhoto(chatId: string, token: string, localPath: strin
   const url = `${baseUrl}/bot${token}/sendPhoto`;
 
   try {
+    console.log("[TelegramBridge] Reading image from:", localPath);
     const fileBytes = await readFile(localPath);
     const blob = new Blob([fileBytes], { type: "image/png" });
     const formData = new FormData();
     formData.append("chat_id", chatId);
     formData.append("photo", blob, "janet_photo.png");
 
-    const response = await fetch(url, {
+    const response = await tauriFetch(url, {
       method: "POST",
       body: formData,
     });
