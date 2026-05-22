@@ -7,17 +7,24 @@ export default function PetBubble({ text }: PetBubbleProps) {
 
   return (
     <div
-      className="absolute pointer-events-none"
       style={{
+        position: "relative",
+        pointerEvents: "none",
         left: "50%",
-        top: 12,
         transform: "translateX(-50%)",
         maxWidth: 220,
+        marginBottom: 8,
+        zIndex: 30,
       }}
     >
       <div
-        className="relative rounded-2xl px-3 py-2 text-sm text-white shadow-lg"
         style={{
+          position: "relative",
+          borderRadius: 16,
+          padding: "8px 12px",
+          fontSize: 14,
+          color: "#fff",
+          boxShadow: "0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1)",
           background: "linear-gradient(135deg, rgba(69,112,209,0.95), rgba(112,149,235,0.92))",
           border: "1px solid rgba(255,255,255,0.22)",
           backdropFilter: "blur(8px)",

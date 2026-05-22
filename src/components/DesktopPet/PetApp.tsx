@@ -6,15 +6,16 @@ import {
   type PetAction,
   type PetIntegrationHooks,
   type PetMood,
+  type PetState,
   getPetSpriteCandidates,
-  getPetSpritePath,
   getPetSpriteSlot,
+  getPetSpritePath,
 } from "./petConfig";
 import {
   closeDesktopPetWindow,
   getPetWindowPosition,
   hidePetWindow,
-  movePetWindow,
+  focusMainWindow,
 } from "@/services/petBridge";
 
 const AUTONOMOUS_LINES = [
@@ -24,15 +25,17 @@ const AUTONOMOUS_LINES = [
   "记得喝水。",
 ];
 
-function clamp(value: number, min: number, max: number) {
-  return Math.max(min, Math.min(value, max));
-}
-
 interface PetAppProps {
   hooks?: PetIntegrationHooks;
+  currentState?: PetState;
 }
 
-export default function PetApp({ hooks }: PetAppProps) {
+function isNightTime(): boolean {
+  const hour = new Date().getHours();
+  return hour >= 23 || hour < 7;
+}
+
+export default function PetApp({ hooks, currentState = "idle" }: PetAppProps) {
   const isDev = import.meta.env.DEV;
   const [bubble, setBubble] = useState<string | null>(null);
   const [mood, setMood] = useState<PetMood>("idle");
@@ -41,6 +44,39 @@ export default function PetApp({ hooks }: PetAppProps) {
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef({ startX: 0, startY: 0, winX: 0, winY: 0, moved: false });
   const bubbleTimerRef = useRef<number | null>(null);
+  const baseMoodRef = useRef<PetMood>("idle");
+  const happyTimerRef = useRef<number | null>(null);
+  const autoRevertTimerRef = useRef<number | null>(null);
+  const manualOverrideRef = useRef(false);
+  const menuJustActedRef = useRef(false);
+
+  const setBaseMood = useCallback((next: PetMood) => {
+    baseMoodRef.current = next;
+    setMood(next);
+  }, []);
+
+  const clearHappyTimer = useCallback(() => {
+    if (happyTimerRef.current !== null) {
+      window.clearTimeout(happyTimerRef.current);
+      happyTimerRef.current = null;
+    }
+  }, []);
+
+  const clearAutoRevert = useCallback(() => {
+    if (autoRevertTimerRef.current !== null) {
+      window.clearTimeout(autoRevertTimerRef.current);
+      autoRevertTimerRef.current = null;
+    }
+  }, []);
+
+  const flashHappy = useCallback(() => {
+    clearHappyTimer();
+    setMood("happy");
+    happyTimerRef.current = window.setTimeout(() => {
+      setMood(baseMoodRef.current);
+      happyTimerRef.current = null;
+    }, 800);
+  }, [clearHappyTimer]);
 
   const buildSnapshot = useCallback(
     (nextMood = mood, nextOutfit = outfit, nextBubble = bubble) => ({
@@ -71,37 +107,69 @@ export default function PetApp({ hooks }: PetAppProps) {
   }, [buildSnapshot, hooks, mood, outfit, bubble]);
 
   useEffect(() => {
-    const hour = new Date().getHours();
-    if (hour >= 23 || hour < 7) {
-      setMood("sleepy");
+    if (isNightTime()) {
+      setBaseMood("sleepy");
       showBubble("我先陪你安静待着。", 2600);
-    } else {
-      showBubble("2D 桌宠就绪。", 2200);
+      manualOverrideRef.current = false;
     }
 
     const interval = window.setInterval(() => {
-      const now = new Date().getHours();
       if (dragging) return;
-      if (now >= 23 || now < 7) {
-        setMood("sleepy");
-        showBubble("好困，不过我还在。", 2400);
-      } else {
-        setMood("idle");
-        showBubble(AUTONOMOUS_LINES[Math.floor(Math.random() * AUTONOMOUS_LINES.length)], 2400);
+
+      if (isNightTime()) {
+        if (baseMoodRef.current !== "sleepy") {
+          setBaseMood("sleepy");
+          showBubble("好困，不过我还在。", 2400);
+          manualOverrideRef.current = false;
+        }
+      } else if (!manualOverrideRef.current && baseMoodRef.current === "sleepy") {
+        setBaseMood("idle");
+        showBubble("睡醒了。", 1800);
+      } else if (!manualOverrideRef.current && baseMoodRef.current === "idle") {
+        showBubble(
+          AUTONOMOUS_LINES[Math.floor(Math.random() * AUTONOMOUS_LINES.length)],
+          2400,
+        );
       }
     }, 18000);
 
     return () => {
       window.clearInterval(interval);
-      if (bubbleTimerRef.current) {
-        window.clearTimeout(bubbleTimerRef.current);
-      }
+      if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);
+      clearHappyTimer();
+      clearAutoRevert();
     };
-  }, [dragging, showBubble]);
+  }, [dragging, setBaseMood, showBubble, clearHappyTimer, clearAutoRevert]);
+
+  const rafRef = useRef<number | null>(null);
+  const invokeRef = useRef<((cmd: string, args?: Record<string, unknown>) => Promise<unknown>) | null>(null);
+  const draggingRef = useRef(false);
+
+  const startRafLoop = useCallback(() => {
+    if (rafRef.current !== null) return;
+    const tick = () => {
+      if (!draggingRef.current || !invokeRef.current) {
+        rafRef.current = null;
+        return;
+      }
+      void invokeRef.current("set_pet_position", {
+        x: dragRef.current.winX,
+        y: dragRef.current.winY,
+      });
+      rafRef.current = window.requestAnimationFrame(tick);
+    };
+    rafRef.current = window.requestAnimationFrame(tick);
+  }, []);
 
   const onPointerDown = useCallback(async (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    if (!invokeRef.current) {
+      const core = await import("@tauri-apps/api/core");
+      invokeRef.current = core.invoke;
+    }
     const pos = await getPetWindowPosition();
+    draggingRef.current = false;
     dragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -112,37 +180,70 @@ export default function PetApp({ hooks }: PetAppProps) {
     setDragging(false);
   }, []);
 
-  const onPointerMove = useCallback(async (e: React.PointerEvent<HTMLDivElement>) => {
+  const onPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.buttons & 1) !== 1) return;
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
 
-    if (!dragRef.current.moved && Math.abs(dx) < 4 && Math.abs(dy) < 4) {
+    if (!dragRef.current.moved && Math.abs(dx) < 2 && Math.abs(dy) < 2) {
       return;
     }
 
-    dragRef.current.moved = true;
-    setDragging(true);
+    if (!dragRef.current.moved) {
+      dragRef.current.moved = true;
+      setDragging(true);
+      draggingRef.current = true;
+      startRafLoop();
+    }
 
-    const maxX = Math.max(0, window.screen.availWidth - window.innerWidth);
-    const maxY = Math.max(0, window.screen.availHeight - window.innerHeight);
-    const nextX = clamp(dragRef.current.winX + dx, 0, maxX);
-    const nextY = clamp(dragRef.current.winY + dy, 0, maxY);
-    await movePetWindow(nextX, nextY);
+    dragRef.current.winX = dragRef.current.winX + e.movementX;
+    dragRef.current.winY = dragRef.current.winY + e.movementY;
+  }, [startRafLoop]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+    };
   }, []);
 
-  const onPointerUp = useCallback(() => {
+  const onPointerUp = useCallback(async (e: React.PointerEvent<HTMLDivElement>) => {
+    draggingRef.current = false;
+    try {
+      (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {}
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
+    if (menuJustActedRef.current) {
+      menuJustActedRef.current = false;
+      return;
+    }
+
     if (dragRef.current.moved) {
+      if (invokeRef.current) {
+        await invokeRef.current("set_pet_position", {
+          x: dragRef.current.winX,
+          y: dragRef.current.winY,
+        });
+      }
       setDragging(false);
-      setMood("idle");
+      manualOverrideRef.current = false;
+      setBaseMood(isNightTime() ? "sleepy" : "idle");
       showBubble("放这儿也行。", 1600);
       return;
     }
 
-    setMood("happy");
-    showBubble("老板，你点到我了。", 1800);
-    window.setTimeout(() => setMood("idle"), 600);
-  }, [showBubble]);
+    flashHappy();
+    try {
+      await focusMainWindow();
+    } catch (err) {
+      console.error("[Pet] focusMainWindow failed", err);
+    }
+  }, [flashHappy, setBaseMood]);
 
   const onContextMenu = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -150,6 +251,9 @@ export default function PetApp({ hooks }: PetAppProps) {
   }, []);
 
   const handleMenuAction = useCallback(async (action: PetAction) => {
+    clearAutoRevert();
+    menuJustActedRef.current = true;
+
     if (action === "hide") {
       hooks?.onAction?.(action, buildSnapshot());
       await hidePetWindow();
@@ -171,52 +275,42 @@ export default function PetApp({ hooks }: PetAppProps) {
     }
 
     if (action === "work") {
-      setMood("work");
+      manualOverrideRef.current = true;
+      setBaseMood("work");
       hooks?.onAction?.(action, buildSnapshot("work"));
-      showBubble("在工作模式里。", 1800);
+      showBubble("进入工作模式。", 1800);
+      autoRevertTimerRef.current = window.setTimeout(() => {
+        if (baseMoodRef.current === "work") {
+          manualOverrideRef.current = false;
+          setBaseMood(isNightTime() ? "sleepy" : "idle");
+          showBubble("忙完了。", 1600);
+        }
+        autoRevertTimerRef.current = null;
+      }, 30000);
       return;
     }
 
     if (action === "feed") {
-      setMood("feed");
+      manualOverrideRef.current = true;
+      setBaseMood("feed");
       hooks?.onAction?.(action, buildSnapshot("feed"));
       showBubble("好，吃口东西再陪你。", 1800);
+      autoRevertTimerRef.current = window.setTimeout(() => {
+        if (baseMoodRef.current === "feed") {
+          manualOverrideRef.current = false;
+          setBaseMood(isNightTime() ? "sleepy" : "idle");
+          showBubble("我好了。", 1400);
+        }
+        autoRevertTimerRef.current = null;
+      }, 20000);
       return;
     }
 
-    setMood("sleepy");
+    manualOverrideRef.current = true;
+    setBaseMood("sleepy");
     hooks?.onAction?.(action, buildSnapshot("sleepy"));
     showBubble("那我先打个盹。", 1800);
-  }, [buildSnapshot, hooks, mood, outfit, showBubble]);
-
-  const face = useMemo(() => {
-    switch (mood) {
-      case "happy":
-        return "^_^";
-      case "sleepy":
-        return "-_-";
-      case "work":
-        return "•_•";
-      case "feed":
-        return "◕‿◕";
-      default:
-        return "•ᴗ•";
-    }
-  }, [mood]);
-
-  const outfitLabel = useMemo(() => {
-    if (outfit === "casual") return "休闲装";
-    if (outfit === "sport") return "运动装";
-    if (outfit === "pajamas") return "睡衣";
-    return "职业装";
-  }, [outfit]);
-
-  const cardColor = useMemo(() => {
-    if (outfit === "casual") return "linear-gradient(180deg, #f3a6c7, #de77aa)";
-    if (outfit === "sport") return "linear-gradient(180deg, #7bbdff, #4f8ce1)";
-    if (outfit === "pajamas") return "linear-gradient(180deg, #a993ff, #7f69dd)";
-    return "linear-gradient(180deg, #69a8ee, #4d89d3)";
-  }, [outfit]);
+  }, [buildSnapshot, hooks, mood, outfit, showBubble, setBaseMood, clearAutoRevert]);
 
   const currentSprite = useMemo(() => getPetSpriteSlot(mood), [mood]);
   const currentSpritePath = useMemo(() => getPetSpritePath(mood), [mood]);
@@ -229,22 +323,17 @@ export default function PetApp({ hooks }: PetAppProps) {
 
   const activeSpriteSrc = spriteCandidates[spriteIndex] ?? null;
 
-  console.log("[PetApp] rendering, mood:", mood);
-
   return (
     <div
-      className="relative h-full w-full select-none"
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerLeave={onPointerUp}
       onContextMenu={onContextMenu}
       style={{
-        cursor: dragging ? "grabbing" : "grab",
+        position: "relative",
         width: "100%",
         height: "100%",
         overflow: "hidden",
         background: "transparent",
+        pointerEvents: "none",
+        userSelect: "none",
       }}
     >
       <button
@@ -273,8 +362,13 @@ export default function PetApp({ hooks }: PetAppProps) {
           lineHeight: "26px",
           textAlign: "center",
           cursor: "pointer",
+          opacity: 0.5,
+          transition: "opacity 0.2s",
+          pointerEvents: "auto",
         }}
-        title="关闭桌宠"
+        onMouseEnter={(e) => { (e.target as HTMLElement).style.opacity = "1"; }}
+        onMouseLeave={(e) => { (e.target as HTMLElement).style.opacity = "0.5"; }}
+        title="隐藏桌宠"
       >
         ×
       </button>
@@ -292,132 +386,110 @@ export default function PetApp({ hooks }: PetAppProps) {
             color: "#fff",
             fontSize: 11,
             lineHeight: 1.4,
+            pointerEvents: "none",
+            display: "none",
           }}
         >
-          Janet Pet Loaded
+          Janet Pet
           <br />
-          mood: {mood}
+          mood: {mood} | state: {currentState}
         </div>
       )}
 
-      <div className="absolute inset-0 flex items-end justify-center pb-3">
-        <div className="relative flex h-[312px] w-[220px] items-end justify-center">
-          <div
-            className="absolute bottom-1"
-            style={{
-              width: 140,
-              height: 18,
-              borderRadius: 999,
-              background: "radial-gradient(circle, rgba(0,0,0,0.18), rgba(0,0,0,0))",
-              filter: "blur(6px)",
-            }}
-          />
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          display: "flex",
+          alignItems: "flex-end",
+          justifyContent: "center",
+          paddingBottom: 16,
+          pointerEvents: "none",
+        }}
+      >
+        <div
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerLeave={() => {}}
+          style={{
+            position: "relative",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            pointerEvents: "auto",
+            cursor: dragging ? "grabbing" : "grab",
+          }}
+        >
+          <PetBubble text={bubble} />
 
-          <div
-            className="relative flex h-[298px] w-[208px] flex-col items-center justify-end rounded-[26px] border"
-            style={{
-              background: isDev
-                ? "linear-gradient(180deg, rgba(30,41,59,0.88), rgba(51,65,85,0.78))"
-                : "linear-gradient(180deg, rgba(255,255,255,0.16), rgba(255,255,255,0.05))",
-              borderColor: isDev ? "rgba(96,165,250,0.42)" : "rgba(255,255,255,0.18)",
-              boxShadow: isDev
-                ? "0 18px 40px rgba(15,23,42,0.42)"
-                : "0 16px 36px rgba(15,23,42,0.22)",
-              backdropFilter: "blur(10px)",
-            }}
-          >
-            <div className="absolute top-5 text-[11px] tracking-wide text-white/70">
-              2D 素材预留区
-            </div>
-
-            <div
-              className="absolute top-10 flex items-center justify-center rounded-2xl border border-dashed text-center text-xs text-white/75"
-              style={{
-                width: 164,
-                height: 148,
-                borderColor: "rgba(255,255,255,0.22)",
-                background: "rgba(255,255,255,0.05)",
-                padding: 12,
-                lineHeight: 1.5,
-                overflow: "hidden",
-              }}
-            >
-              {activeSpriteSrc ? (
-                <img
-                  src={activeSpriteSrc}
-                  alt={currentSprite.label}
+          <div>
+            {activeSpriteSrc ? (
+              <img
+                src={activeSpriteSrc}
+                alt={currentSprite.label}
+                draggable={false}
+                onError={() => {
+                  setSpriteIndex((prev) => {
+                    if (prev >= spriteCandidates.length - 1) return prev;
+                    return prev + 1;
+                  });
+                }}
+                style={{
+                  maxWidth: 300,
+                  maxHeight: 420,
+                  objectFit: "contain",
+                  filter: "drop-shadow(0 4px 8px rgba(0,0,0,0.2))",
+                }}
+              />
+            ) : (
+              <div
+                style={{
+                  width: 240,
+                  height: 320,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 26,
+                  border: "2px dashed rgba(168,181,208,0.55)",
+                  background: "rgba(15,23,42,0.78)",
+                  backdropFilter: "blur(6px)",
+                  padding: 16,
+                  textAlign: "center",
+                  color: "#e2e8f0",
+                  fontSize: 13,
+                  lineHeight: 1.5,
+                  pointerEvents: "auto",
+                }}
+              >
+                <div
                   style={{
-                    maxWidth: "100%",
-                    maxHeight: "100%",
-                    objectFit: "contain",
+                    width: 130,
+                    height: 130,
+                    borderRadius: "50%",
+                    background: "linear-gradient(180deg, #ffd4a8, #ffb97a)",
+                    border: "2px solid rgba(255,255,255,0.35)",
+                    marginBottom: 14,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 30,
+                    fontWeight: 700,
+                    color: "#1e293b",
+                    boxShadow: "0 4px 16px rgba(0,0,0,0.25)",
                   }}
-                  onError={() => {
-                    setSpriteIndex((prev) => {
-                      if (prev >= spriteCandidates.length - 1) {
-                        return prev;
-                      }
-                      return prev + 1;
-                    });
-                  }}
-                />
-              ) : (
-                <>
-                  把透明底角色图放到
-                  <br />
-                  {currentSpritePath}
-                  <br />
-                  当前动作: {currentSprite.label}
-                </>
-              )}
-            </div>
-
-            <div className="absolute top-[166px] px-4 text-center text-[10px] leading-4 text-white/55">
-              {activeSpriteSrc
-                ? `${currentSprite.label} 已尝试加载`
-                : currentSprite.description}
-            </div>
-
-            <div
-              className="absolute bottom-[90px] rounded-full border"
-              style={{
-                width: 118,
-                height: 118,
-                background: "linear-gradient(180deg, #ffe6d5, #ffd8c0)",
-                borderColor: "rgba(255,255,255,0.26)",
-              }}
-            />
-
-            <div
-              className="absolute bottom-[176px]"
-              style={{
-                width: 128,
-                height: 72,
-                borderTopLeftRadius: 62,
-                borderTopRightRadius: 62,
-                borderBottomLeftRadius: 28,
-                borderBottomRightRadius: 28,
-                background: "linear-gradient(180deg, #3a271b, #25180f)",
-              }}
-            />
-
-            <div className="absolute bottom-[132px] text-[26px] text-slate-800">{face}</div>
-
-            <div
-              className="absolute bottom-0 rounded-t-[28px]"
-              style={{
-                width: 172,
-                height: 116,
-                background: cardColor,
-                border: "1px solid rgba(255,255,255,0.18)",
-              }}
-            />
-
-            <div className="absolute bottom-4 text-xs text-white/80">{outfitLabel}</div>
+                >
+                  {mood === "happy" ? "^_^" : mood === "sleepy" ? "-_-" : mood === "work" ? "•_•" : mood === "feed" ? "◕‿◕" : "•ᴗ•"}
+                </div>
+                <div>把透明底角色图放到</div>
+                <div style={{ fontSize: 10, opacity: 0.7 }}>{currentSpritePath}</div>
+                <div style={{ marginTop: 4 }}>当前: {currentSprite.label}</div>
+              </div>
+            )}
           </div>
         </div>
       </div>
-
-      <PetBubble text={bubble} />
 
       {menu && (
         <PetContextMenu
@@ -427,6 +499,8 @@ export default function PetApp({ hooks }: PetAppProps) {
           onClose={() => setMenu(null)}
         />
       )}
+
+
     </div>
   );
 }

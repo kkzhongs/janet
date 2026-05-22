@@ -33,6 +33,8 @@ interface SettingsState {
 
   wanxApiKey: string;
 
+  desktopPetEnabled: boolean;
+
   setApiKey: (provider: string, apiKey: string) => void;
   setBaseUrl: (provider: string, baseUrl: string) => void;
   setActiveProvider: (provider: string) => void;
@@ -52,6 +54,7 @@ interface SettingsState {
   setVisionApiUrl: (url: string) => void;
   setVisionModel: (model: string) => void;
   setWanxApiKey: (key: string) => void;
+  setDesktopPetEnabled: (enabled: boolean) => void;
   getActiveConfig: () => APIConfig | null;
 }
 
@@ -94,6 +97,8 @@ export const useSettingsStore = create<SettingsState>()(
       visionModel: "qwen-vl-max",
 
       wanxApiKey: "sk-2686345afd36475da5f5dd5ffba4027e",
+
+      desktopPetEnabled: false,
 
       setApiKey: (provider, apiKey) =>
         set((state) => {
@@ -164,6 +169,8 @@ export const useSettingsStore = create<SettingsState>()(
       setVisionModel: (model) => set({ visionModel: model }),
 
       setWanxApiKey: (key) => set({ wanxApiKey: key }),
+
+      setDesktopPetEnabled: (enabled) => set({ desktopPetEnabled: enabled }),
 
       getActiveConfig: () => {
         const state = get();

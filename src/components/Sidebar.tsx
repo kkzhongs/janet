@@ -11,6 +11,8 @@ import {
   Sparkles,
   Cat,
 } from "lucide-react";
+import { togglePetWindow } from "@/services/petBridge";
+import { useSettingsStore } from "@/stores/settingsStore";
 
 const navItems = [
   { path: "/", icon: MessageSquare, label: "对话" },
@@ -24,8 +26,16 @@ const navItems = [
 ];
 
 export default function Sidebar() {
+  const desktopPetEnabled = useSettingsStore((s) => s.desktopPetEnabled);
+  const setDesktopPetEnabled = useSettingsStore((s) => s.setDesktopPetEnabled);
+
   async function handleOpenDesktopPet() {
-    window.alert("桌宠功能暂时挂起，代码已收拢。");
+    try {
+      await togglePetWindow();
+      setDesktopPetEnabled(!desktopPetEnabled);
+    } catch (err) {
+      console.error("[Sidebar] toggle pet failed", err);
+    }
   }
 
   return (
@@ -55,8 +65,12 @@ export default function Sidebar() {
 
       <button
         onClick={handleOpenDesktopPet}
-        className="p-3 rounded-xl text-gray-500 hover:bg-janet-50 hover:text-janet-500 transition-colors"
-        title="桌面宠物"
+        className={`p-3 rounded-xl transition-colors ${
+          desktopPetEnabled
+            ? "bg-janet-100 text-janet-600"
+            : "text-gray-500 hover:bg-janet-50 hover:text-janet-500"
+        }`}
+        title={desktopPetEnabled ? "隐藏桌面宠物" : "显示桌面宠物"}
       >
         <Cat size={20} />
       </button>

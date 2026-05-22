@@ -1,4 +1,4 @@
-import { HashRouter, Routes, Route } from "react-router-dom";
+import { HashRouter, Routes, Route, useNavigate } from "react-router-dom";
 import { useEffect, useRef } from "react";
 import Layout from "./components/Layout";
 import ChatPage from "./pages/ChatPage";
@@ -27,6 +27,20 @@ function getDateStr(date: Date) {
 }
 
 function MainShell() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const unlisten = import("@tauri-apps/api/event").then(({ listen }) => {
+      return listen("navigate-to-settings", () => {
+        navigate("/settings");
+      });
+    });
+
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, [navigate]);
+
   return (
     <Layout>
       <Routes>
@@ -61,6 +75,17 @@ function App() {
             startTelegramPolling();
           } else {
             stopTelegramPolling();
+          }
+        }
+        if (state.desktopPetEnabled !== prevState.desktopPetEnabled) {
+          if (state.desktopPetEnabled) {
+            import("./services/petBridge").then(({ openDesktopPetWindow }) => {
+              openDesktopPetWindow().catch(console.error);
+            });
+          } else {
+            import("./services/petBridge").then(({ hidePetWindow }) => {
+              hidePetWindow().catch(console.error);
+            });
           }
         }
       }

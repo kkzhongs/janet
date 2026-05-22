@@ -11,6 +11,12 @@
     "core:window:allow-hide",
     "core:window:allow-set-position",
     "core:window:allow-set-focus",
+    "core:window:allow-set-ignore-cursor-events",
+    "core:window:allow-is-visible",
+    "core:window:allow-outer-position",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-set-size",
+    "core:window:allow-center",
     "shell:allow-open",
     "sql:default",
     "sql:allow-execute",
@@ -55,6 +61,9 @@
     {
       "identifier": "fs:allow-read-dir",
       "allow": [{ "path": "$APPDATA/**" }]
-    }
+    },
+    "global-shortcut:allow-register",
+    "global-shortcut:allow-unregister",
+    "global-shortcut:allow-is-registered"
   ]
 }

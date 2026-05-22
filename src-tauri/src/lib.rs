@@ -1,4 +1,9 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{Emitter, Manager};
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use tauri_plugin_sql::{Migration, MigrationKind};
+
+static PET_VISIBLE: AtomicBool = AtomicBool::new(false);
 
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -17,26 +22,95 @@ fn get_os_type() -> String {
     return "unknown".to_string();
 }
 
+fn do_create_pet_window(app: &tauri::AppHandle) -> Result<(), String> {
+    let label = "janet-pet";
+
+    if let Some(window) = app.get_webview_window(label) {
+        window.show().map_err(|e| e.to_string())?;
+        PET_VISIBLE.store(true, Ordering::SeqCst);
+        return Ok(());
+    }
+
+    Err("janet-pet window not found — make sure it is declared in tauri.conf.json".to_string())
+}
+
+fn init_pet_window_shadow(app: &tauri::App) {
+    if let Some(window) = app.get_webview_window("janet-pet") {
+        #[cfg(windows)]
+        let _ = window.set_shadow(false);
+    }
+}
+
 #[tauri::command]
-fn create_pet_window(_app: tauri::AppHandle) -> Result<(), String> {
-    println!("[pet] pet window feature is temporarily disabled");
+fn create_pet_window(app: tauri::AppHandle) -> Result<(), String> {
+    do_create_pet_window(&app)
+}
+
+#[tauri::command]
+fn hide_pet_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("janet-pet") {
+        window.hide().map_err(|e| e.to_string())?;
+        PET_VISIBLE.store(false, Ordering::SeqCst);
+    }
     Ok(())
 }
 
 #[tauri::command]
-fn close_pet_window(_app: tauri::AppHandle) -> Result<(), String> {
+fn close_pet_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("janet-pet") {
+        window.hide().map_err(|e| e.to_string())?;
+        PET_VISIBLE.store(false, Ordering::SeqCst);
+    }
     Ok(())
+}
+
+#[tauri::command]
+fn toggle_pet_window(app: tauri::AppHandle) -> Result<(), String> {
+    if PET_VISIBLE.load(Ordering::SeqCst) {
+        if let Some(window) = app.get_webview_window("janet-pet") {
+            let visible = window.is_visible().map_err(|e| e.to_string())?;
+            if visible {
+                window.hide().map_err(|e| e.to_string())?;
+                PET_VISIBLE.store(false, Ordering::SeqCst);
+                return Ok(());
+            }
+        }
+    }
+    do_create_pet_window(&app)
+}
+
+#[tauri::command]
+fn set_pet_position(app: tauri::AppHandle, x: i32, y: i32) -> Result<(), String> {
+    use tauri::Position;
+    if let Some(window) = app.get_webview_window("janet-pet") {
+        window
+            .set_position(Position::Physical(tauri::PhysicalPosition::new(x, y)))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn focus_main_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("main") {
+        window.show().map_err(|e| e.to_string())?;
+        window.set_focus().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn is_pet_window_visible() -> bool {
+    PET_VISIBLE.load(Ordering::SeqCst)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let migrations = vec![
-        // Migration 1: Create initial memory tables
         Migration {
             version: 1,
             description: "create_initial_memory_tables",
             sql: "
-                -- 1. 事件流表 (Event Stream)
                 CREATE TABLE IF NOT EXISTS event_stream (
                     id TEXT PRIMARY KEY,
                     timestamp INTEGER NOT NULL,
@@ -46,7 +120,6 @@ pub fn run() {
                     mood_impact INTEGER DEFAULT 0
                 );
 
-                -- 2. 用户记忆与画像表 (User Memory)
                 CREATE TABLE IF NOT EXISTS user_memory (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL,
@@ -54,7 +127,6 @@ pub fn run() {
                     updated_at INTEGER NOT NULL
                 );
 
-                -- 3. 历史对话表 (Chat History)
                 CREATE TABLE IF NOT EXISTS chat_history (
                     id TEXT PRIMARY KEY,
                     conversation_id TEXT NOT NULL,
@@ -173,7 +245,7 @@ pub fn run() {
                 CREATE INDEX IF NOT EXISTS idx_nsfw_bank_category ON nsfw_bank(category);
             ",
             kind: MigrationKind::Up,
-        }
+        },
     ];
 
     tauri::Builder::default()
@@ -181,18 +253,116 @@ pub fn run() {
         .plugin(
             tauri_plugin_sql::Builder::new()
                 .add_migrations("sqlite:janet_memory.db", migrations)
-                .build()
+                .build(),
         )
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new()
+            .with_handler(move |app, shortcut, event| {
+                if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed
+                    && shortcut.to_string() == "Ctrl+Shift+J"
+                {
+                    let should_show = !PET_VISIBLE.load(Ordering::SeqCst);
+                    if should_show {
+                        let _ = do_create_pet_window(&app);
+                    } else if let Some(window) = app.get_webview_window("janet-pet") {
+                        let _ = window.hide();
+                        PET_VISIBLE.store(false, Ordering::SeqCst);
+                    }
+                }
+            })
+            .build()
+        )
         .invoke_handler(tauri::generate_handler![
             greet,
             get_os_type,
             create_pet_window,
-            close_pet_window
+            close_pet_window,
+            hide_pet_window,
+            toggle_pet_window,
+            set_pet_position,
+            focus_main_window,
+            is_pet_window_visible,
         ])
-        .setup(|_app| Ok(()))
+        .setup(move |app| {
+            if let Ok(shortcut) = "Ctrl+Shift+J".parse::<tauri_plugin_global_shortcut::Shortcut>() {
+                let _ = app.global_shortcut().register(shortcut);
+            }
+
+            let show_pet_item = tauri::menu::MenuItem::with_id(
+                app, "show_pet", "显示/隐藏桌宠", true, None::<&str>,
+            )?;
+            let show_main_item = tauri::menu::MenuItem::with_id(
+                app, "show_main", "显示主窗口", true, None::<&str>,
+            )?;
+            let settings_item = tauri::menu::MenuItem::with_id(
+                app, "open_settings", "设置...", true, None::<&str>,
+            )?;
+            let quit_item = tauri::menu::MenuItem::with_id(
+                app, "quit", "退出", true, None::<&str>,
+            )?;
+            let separator = tauri::menu::PredefinedMenuItem::separator(app)?;
+
+            let menu = tauri::menu::Menu::with_items(
+                app,
+                &[
+                    &show_pet_item,
+                    &show_main_item,
+                    &settings_item,
+                    &separator,
+                    &quit_item,
+                ],
+            )?;
+
+            let tray_icon = app.default_window_icon().cloned();
+
+            let mut tray_builder = tauri::tray::TrayIconBuilder::new()
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "show_pet" => {
+                        let _ = toggle_pet_window(app.clone());
+                    }
+                    "show_main" => {
+                        let _ = focus_main_window(app.clone());
+                    }
+                    "open_settings" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                            let _ = window.emit("navigate-to-settings", ());
+                        }
+                    }
+                    "quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let tauri::tray::TrayIconEvent::Click {
+                        button: tauri::tray::MouseButton::Left,
+                        button_state: tauri::tray::MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    }
+                });
+
+            if let Some(icon) = tray_icon {
+                tray_builder = tray_builder.icon(icon);
+            }
+
+            tray_builder.build(app)?;
+
+            init_pet_window_shadow(app);
+
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

@@ -8,13 +8,25 @@ export async function closeDesktopPetWindow() {
   return await invoke("close_pet_window");
 }
 
-export async function movePetWindow(x: number, y: number) {
-  const [{ PhysicalPosition }, { getCurrentWindow }] = await Promise.all([
-    import("@tauri-apps/api/dpi"),
-    import("@tauri-apps/api/window"),
-  ]);
+export async function hidePetWindow() {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return await invoke("hide_pet_window");
+}
+
+export async function togglePetWindow() {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return await invoke("toggle_pet_window");
+}
+
+export async function startDraggingPetWindow() {
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
   const currentWindow = getCurrentWindow();
-  await currentWindow.setPosition(new PhysicalPosition(x, y));
+  await currentWindow.startDragging();
+}
+
+export async function setPetPosition(x: number, y: number) {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return await invoke("set_pet_position", { x, y });
 }
 
 export async function getPetWindowPosition(): Promise<{ x: number; y: number }> {
@@ -28,8 +40,12 @@ export async function getPetWindowPosition(): Promise<{ x: number; y: number }> 
   }
 }
 
-export async function hidePetWindow() {
-  const { getCurrentWindow } = await import("@tauri-apps/api/window");
-  const currentWindow = getCurrentWindow();
-  await currentWindow.hide();
+export async function focusMainWindow() {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return await invoke("focus_main_window");
+}
+
+export async function isPetWindowVisible(): Promise<boolean> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return await invoke("is_pet_window_visible");
 }

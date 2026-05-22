@@ -67,6 +67,8 @@ export default function SettingsPage() {
     setVisionApiKey,
     setVisionApiUrl,
     setVisionModel,
+    desktopPetEnabled,
+    setDesktopPetEnabled,
   } = useSettingsStore();
 
   const handleSaveKey = (provider: string, key: string) => {
@@ -690,6 +692,39 @@ export default function SettingsPage() {
                 外观设置
               </h2>
               <div className="space-y-4">
+                <div className="flex items-center justify-between p-4 bg-white border border-gray-200 rounded-xl">
+                  <div>
+                    <h3 className="font-medium text-gray-800">桌面宠物</h3>
+                    <p className="text-sm text-gray-500">
+                      启用后 Janet 会以浮动窗口形式出现在桌面上，快捷键 Ctrl+Shift+J 切换显示
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      const next = !desktopPetEnabled;
+                      setDesktopPetEnabled(next);
+                      if (next) {
+                        import("@/services/petBridge").then(({ openDesktopPetWindow }) => {
+                          openDesktopPetWindow().catch(console.error);
+                        });
+                      } else {
+                        import("@/services/petBridge").then(({ hidePetWindow }) => {
+                          hidePetWindow().catch(console.error);
+                        });
+                      }
+                    }}
+                    className={`w-11 h-6 rounded-full relative cursor-pointer transition-colors ${
+                      desktopPetEnabled ? "bg-janet-500" : "bg-gray-300"
+                    }`}
+                  >
+                    <div
+                      className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${
+                        desktopPetEnabled ? "right-1" : "left-1"
+                      }`}
+                    />
+                  </button>
+                </div>
+
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-3">
                     主题色

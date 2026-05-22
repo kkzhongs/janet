@@ -1,6 +1,7 @@
 export type PetMood = "idle" | "happy" | "sleepy" | "work" | "feed";
 export type Outfit = "default" | "casual" | "sport" | "pajamas";
 export type PetAction = "work" | "feed" | "sleep" | "change" | "hide";
+export type PetState = "idle" | "working" | "reading" | "eating" | "sleeping" | "happy" | "surprised";
 
 export interface PetSpriteSlot {
   mood: PetMood;
@@ -24,31 +25,31 @@ export interface PetIntegrationHooks {
 export const PET_SPRITE_SLOTS: PetSpriteSlot[] = [
   {
     mood: "idle",
-    fileName: "idle.png",
+    fileName: "janet-idle.png",
     label: "默认站立",
     description: "平时待机和跟随聊天时显示。",
   },
   {
     mood: "happy",
-    fileName: "happy.png",
+    fileName: "janet-happy.png",
     label: "开心互动",
     description: "点击、被叫到时显示。",
   },
   {
     mood: "sleepy",
-    fileName: "sleepy.png",
+    fileName: "janet-sleepy.png",
     label: "困倦休息",
     description: "夜间、睡觉或隐藏前显示。",
   },
   {
     mood: "work",
-    fileName: "work.png",
+    fileName: "janet-work.png",
     label: "工作模式",
     description: "工作中、认真状态显示。",
   },
   {
     mood: "feed",
-    fileName: "feed.png",
+    fileName: "janet-feed.png",
     label: "吃饭互动",
     description: "喂食、放松互动时显示。",
   },
@@ -65,6 +66,7 @@ export function getPetSpritePath(mood: PetMood): string {
 export function getPetSpriteCandidates(mood: PetMood): string[] {
   const fileName = getPetSpriteSlot(mood).fileName;
   return [
+    `/assets/pet/${fileName}`,
     `/docs/assets/pet/${fileName}`,
     `/src/assets/pet/${fileName}`,
   ];

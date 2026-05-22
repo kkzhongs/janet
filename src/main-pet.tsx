@@ -1,7 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import PetApp from "./components/DesktopPet/PetApp";
-import "./styles.css";
 
 function renderError(message: string) {
   const root = document.getElementById("root");

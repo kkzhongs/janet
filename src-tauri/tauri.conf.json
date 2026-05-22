@@ -13,6 +13,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
+        "label": "main",
         "title": "Janet - 你的虚拟生命体",
         "width": 1200,
         "height": 800,
@@ -22,6 +23,22 @@
         "decorations": true,
         "transparent": false,
         "resizable": true
+      },
+      {
+        "label": "janet-pet",
+        "title": "Janet Pet",
+        "url": "/pet.html",
+        "width": 400,
+        "height": 500,
+        "x": 100,
+        "y": 100,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "resizable": false,
+        "skipTaskbar": true,
+        "focus": false
       }
     ],
     "security": {
@@ -32,6 +49,10 @@
         "enable": true,
         "scope": ["**"]
       }
+    },
+    "trayIcon": {
+      "iconPath": "icons/icon.ico",
+      "iconAsTemplate": false
     }
   },
   "plugins": {
