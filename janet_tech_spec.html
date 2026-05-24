@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Janet 桌面AI伴侣 — 技术方案 v0.4.0</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --border: #334155;
+    --text: #e2e8f0;
+    --accent: #38bdf8;
+    --green: #4ade80;
+    --yellow: #fbbf24;
+    --pink: #f472b6;
+    --muted: #94a3b8;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    padding: 40px 24px;
+  }
+  .container { max-width: 1100px; margin: 0 auto; }
+  h1 {
+    font-size: 2.4em;
+    background: linear-gradient(135deg, var(--accent), var(--pink));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    margin-bottom: 6px;
+  }
+  h2 {
+    font-size: 1.5em;
+    margin: 48px 0 18px;
+    padding-bottom: 12px;
+    border-bottom: 2px solid var(--border);
+    color: var(--accent);
+  }
+  h3 { font-size: 1.15em; margin: 28px 0 12px; color: var(--green); }
+  h4 { font-size: 1em; margin: 20px 0 8px; color: var(--yellow); }
+  p { margin: 8px 0; }
+  .subtitle { color: var(--muted); font-size: 0.95em; margin-bottom: 32px; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    margin: 16px 0;
+  }
+  .card-group { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 700px) { .card-group { grid-template-columns: 1fr; } }
+
+  .tag {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 6px;
+    font-size: 0.82em;
+    margin-right: 6px;
+    margin-bottom: 4px;
+  }
+  .tag-lang  { background: rgba(56,189,248,0.15); color: var(--accent); }
+  .tag-db    { background: rgba(74,222,128,0.15); color: var(--green); }
+  .tag-infra { background: rgba(244,114,182,0.15); color: var(--pink); }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0;
+    font-size: 0.92em;
+  }
+  th, td {
+    padding: 10px 14px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+  th { color: var(--accent); font-weight: 600; white-space: nowrap; }
+  code {
+    background: rgba(148,163,184,0.12);
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 0.88em;
+    font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+  }
+  pre {
+    background: rgba(15,23,42,0.8);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 20px;
+    overflow-x: auto;
+    font-size: 0.85em;
+    line-height: 1.45;
+  }
+  ul, ol { margin: 8px 0 8px 20px; }
+  li { margin: 4px 0; }
+
+  .arch-row { display: flex; gap: 16px; flex-wrap: wrap; margin: 20px 0; }
+  .arch-box {
+    flex: 1 1 280px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    min-width: 260px;
+  }
+  .arch-box h4 { margin-top: 0; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>Janet — 桌面 AI 伴侣</h1>
+<p class="subtitle">
+  技术方案文档 · v0.4.0 · 生成于 2026-05-22
+</p>
+
+<!-- ============================================ -->
+<!-- 概览 -->
+<!-- ============================================ -->
+<h2>一、项目概览</h2>
+
+<div class="card">
+  <p>
+    <strong>Janet</strong> 是一款运行在 Windows/macOS 桌面的 AI 虚拟伴侣应用。她拥有一个可拖拽的
+    <strong>桌面宠物窗口</strong>（独立于主窗口），支持实时聊天、记忆存储、日程主动问候、日记生成、
+    朋友圈动态等智能化功能。底层基于 <strong>Tauri v2</strong> 框架，使用 Rust 管理窗口和系统能力，
+    React + TypeScript 构建前端 UI。
+  </p>
+</div>
+
+<!-- 技术栈 -->
+<div class="card-group">
+  <div class="card">
+    <h4>📦 技术栈</h4>
+    <p>
+      <span class="tag tag-lang">Rust</span>
+      <span class="tag tag-lang">TypeScript</span>
+      <span class="tag tag-lang">React 18</span>
+      <span class="tag tag-lang">Vite 5</span>
+      <span class="tag tag-infra">Tauri v2</span>
+      <span class="tag tag-infra">SQLite</span>
+      <span class="tag tag-db">Zustand</span>
+      <span class="tag tag-db">React Router 6</span>
+    </p>
+  </div>
+  <div class="card">
+    <h4>🤖 AI 模型接入</h4>
+    <p>通过统一的 <code>AIAPIClient</code> 抽象层支持多个 LLM 后端（OpenAI / 阿里 等），
+    按 Token 用量和延迟动态切换。记忆存储使用 <code>embedding</code> 向量 + SQLite。
+    </p>
+  </div>
+</div>
+
+<!-- ============================================ -->
+<!-- 架构总览 -->
+<!-- ============================================ -->
+<h2>二、系统架构</h2>
+
+<pre style="text-align:center; line-height: 2;">
+┌─────────────────────────────────────────────────────────────┐
+│                     Tauri v2 容器层                          │
+│  ┌──────────────┐  ┌──────────────┐  Rust 负责：             │
+│  │ 主窗口 (main) │  │ 桌宠窗口      │  窗口管理 / 快捷键       │
+│  │ React SPA     │  │ (janet-pet)  │  SQLite / 文件系统       │
+│  │ 聊天/日记/记忆 │  │ 独立 webview │  托盘驻留               │
+│  └──────┬───────┘  └──────┬───────┘                         │
+│         │                 │                                  │
+│  ┌──────┴─────────────────┴───────┐                          │
+│  │    petBridge 双向通信桥         │                          │
+│  │    invoke(&lt;cmd&gt;) / event emit  │                          │
+│  └────────────────────────────────┘                          │
+├─────────────────────────────────────────────────────────────┤
+│                      数据持久层                               │
+│  ┌───────────┐ ┌───────────┐ ┌───────────────┐              │
+│  │ chatStore │ │memoryStore│ │dayScriptStore │              │
+│  │ (zustand) │ │ (zustand) │ │  (zustand)    │              │
+│  │ + SQLite  │ │ + SQLite  │ │  + SQLite     │              │
+│  └───────────┘ └───────────┘ └───────────────┘              │
+├─────────────────────────────────────────────────────────────┤
+│                      引擎层 (Engine)                          │
+│  dayScriptEngine · thoughtChain · diaryEngine · memoryEngine │
+│  lifeEngine · retrievalEngine · semanticSearch · nsfwBank   │
+└─────────────────────────────────────────────────────────────┘
+</pre>
+
+<!-- ============================================ -->
+<!-- 目录结构 -->
+<!-- ============================================ -->
+<h2>三、目录结构</h2>
+
+<pre>
+f:\janet\janet\
+├── package.json              # 前端依赖 & 脚本
+├── vite.config.ts            # Vite 构建配置
+├── index.html                # 主窗口入口
+├── pet.html                  # 桌宠窗口入口
+├── tsconfig.json             # TypeScript 配置
+├── start.bat                 # 桌面一键启动脚本
+│
+├── src/                      # 前端源码
+│   ├── main.tsx              # 主窗口 React 入口
+│   ├── main-pet.tsx          # 桌宠窗口 React 入口
+│   ├── App.tsx               # 路由 + 全局生命周期
+│   │
+│   ├── components/
+│   │   ├── Layout.tsx            # 侧边栏布局
+│   │   ├── Sidebar.tsx           # 导航侧边栏
+│   │   ├── MarkdownRenderer.tsx  # Markdown 渲染
+│   │   └── DesktopPet/          # ★ 桌面宠物组件
+│   │       ├── PetApp.tsx            # 宠物主组件
+│   │       ├── PetBubble.tsx         # 文字气泡
+│   │       ├── PetContextMenu.tsx    # 右键菜单
+│   │       ├── PetRadialMenu.tsx     # 长按环形菜单
+│   │       ├── PetHeartParticles.tsx # 爱心粒子
+│   │       ├── usePetIdleAnimations.ts # 待机动画 Hook
+│   │       └── petConfig.ts         # 精灵/帧动画配置
+│   │
+│   ├── pages/
+│   │   ├── ChatPage.tsx        # 聊天页
+│   │   ├── MomentsPage.tsx     # 朋友圈
+│   │   ├── DiaryPage.tsx       # 日记
+│   │   ├── MemoryPage.tsx      # 记忆管理
+│   │   ├── SkillsPage.tsx      # 技能
+│   │   ├── AppsPage.tsx        # 应用
+│   │   ├── WorkflowPage.tsx    # 工作流
+│   │   └── SettingsPage.tsx    # 设置
+│   │
+│   ├── engine/                 # AI 引擎
+│   │   ├── dayScriptEngine.ts      # 日程驱动
+│   │   ├── thoughtChain.ts         # 思维链
+│   │   ├── diaryEngine.ts          # 日记生成
+│   │   ├── memoryEngine.ts         # 记忆提取
+│   │   ├── lifeEngine.ts           # 生活事件
+│   │   ├── retrievalEngine.ts      # 记忆检索
+│   │   ├── semanticSearch.ts       # 语义搜索
+│   │   ├── imagePromptEngine.ts    # 图片 prompt 引擎
+│   │   └── nsfwImageBank.ts        # NSFW 图片库
+│   │
+│   ├── stores/                 # Zustand 状态管理
+│   │   ├── chatStore.ts
+│   │   ├── memoryStore.ts
+│   │   ├── settingsStore.ts
+│   │   ├── dayScriptStore.ts
+│   │   ├── personaStore.ts
+│   │   ├── socialStore.ts
+│   │   ├── skillStore.ts
+│   │   └── workflowStore.ts
+│   │
+│   ├── services/               # 服务层
+│   │   ├── petBridge.ts            # 桌宠通信桥
+│   │   ├── telegramBridge.ts       # Telegram 机器人
+│   │   ├── db.ts                   # SQLite 封装
+│   │   ├── embeddingService.ts     # 向量嵌入
+│   │   ├── chatPersistence.ts      # 聊天持久化
+│   │   ├── imageStorageService.ts  # 图片存储
+│   │   ├── promptBuilder.ts        # Prompt 构建
+│   │   ├── imageGenService.ts      # 图片生成
+│   │   └── api/                    # LLM API 层
+│   │       ├── client.ts
+│   │       ├── providers.ts
+│   │       └── types.ts
+│   │
+│   ├── config/
+│   │   ├── replyRules.ts       # 回复规则
+│   │   └── identityCard.ts     # 身份卡/人设
+│   │
+│   └── runtime/memory/         # 运行时记忆
+│       ├── types.ts
+│       └── service.ts
+│
+├── src-tauri/                  # Rust 后端
+│   ├── Cargo.toml              # Rust 依赖
+│   ├── tauri.conf.json         # Tauri 配置
+│   ├── capabilities/           # 权限配置
+│   └── src/
+│       ├── main.rs             # Rust 入口
+│       └── lib.rs              # Tauri 插件 & 命令
+│
+├── docs/                       # 项目文档
+│   ├── handoff.md              # 交接/切换文档
+│   └── image_generation.md     # 生图技术方案
+│
+└── public/
+    └── assets/
+        ├── pet/                # 桌面宠物图片资源
+        │   ├── default/        # 默认套装
+        │   │   ├── janet-idle.png
+        │   │   ├── janet-happy.png
+        │   │   ├── janet-sleepy.png
+        │   │   ├── janet-work.png
+        │   │   ├── janet-feed.png
+        │   │   └── (动画帧: janet-blink-N.png 等)
+        │   ├── casual/         # 休闲装
+        │   ├── pajamas/        # 睡衣
+        │   ├── bikini/         # 泳装
+        │   └── sport/          # 运动装
+        └── janet.ico           # 应用图标
+</pre>
+
+<!-- ============================================ -->
+<!-- 核心模块详解 -->
+<!-- ============================================ -->
+<h2>四、核心模块详解</h2>
+
+<!-- 桌面宠物 -->
+<h3>4.1 桌面宠物系统</h3>
+
+<div class="card">
+  <h4>架构</h4>
+  <p>Tauri 创建独立的 <strong>第二个 webview 窗口</strong>（label: <code>janet-pet</code>），
+  渲染一个精简的 React 应用（入口 <code>main-pet.tsx</code>），通过 Rust 命令（invoke）与主窗口通信。</p>
+
+  <h4>组件树</h4>
+  <pre>
+PetApp                          ← 主组件，控制宠物生命周期
+├── PetBubble                   ← 文字气泡（绝对定位 + 三角箭头）
+├── PetContextMenu              ← 右键菜单（Portal 到 body）
+│   └── 子菜单：换装选项
+├── PetRadialMenu               ← 长按环形菜单（环绕指尖）
+├── PetHeartParticles           ← 双击爱心粒子特效
+└── &lt;img&gt;                       ← 宠物图片（支持帧动画切换）
+  </pre>
+</div>
+
+<div class="card-group">
+  <div class="card">
+    <h4>状态机</h4>
+    <table>
+      <tr><th>状态</th><th>表情图</th><th>触发条件</th></tr>
+      <tr><td>idle</td><td>janet-idle.png</td><td>默认站立</td></tr>
+      <tr><td>happy</td><td>janet-happy.png</td><td>单击/双击</td></tr>
+      <tr><td>sleepy</td><td>janet-sleepy.png</td><td>夜间/睡觉菜单/拖拽中</td></tr>
+      <tr><td>work</td><td>janet-work.png</td><td>工作菜单 / 边缘检测</td></tr>
+      <tr><td>feed</td><td>janet-feed.png</td><td>吃饭菜单</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4>Rust ↔ JS 通信</h4>
+    <table>
+      <tr><th>命令</th><th>方向</th><th>用途</th></tr>
+      <tr><td>create_pet_window</td><td>JS→Rust</td><td>打开桌宠窗口</td></tr>
+      <tr><td>hide_pet_window</td><td>JS→Rust</td><td>隐藏桌宠</td></tr>
+      <tr><td>set_pet_position</td><td>JS→Rust</td><td>拖拽时移动窗口</td></tr>
+      <tr><td>focus_main_window</td><td>JS→Rust</td><td>切回主窗口</td></tr>
+      <tr><td>navigate-to-settings</td><td>Rust→JS</td><td>全局快捷键→设置页</td></tr>
+    </table>
+  </div>
+</div>
+
+<!-- 交互反馈层 -->
+<h3>4.2 交互反馈系统（四大模块）</h3>
+
+<div class="card">
+  <table>
+    <tr><th>模块</th><th>交互</th><th>效果</th><th>核心实现</th></tr>
+    <tr>
+      <td><strong>模块一</strong><br>分层交互</td>
+      <td>
+        单击<br>双击<br>长按 (600ms)
+      </td>
+      <td>
+        随机气泡 + happy 2s<br>
+        ❤️ 爱心粒子 + happy 3s<br>
+        指尖环形菜单（换装/对话/设置）
+      </td>
+      <td>
+        pointerdown 启动长按计时器<br>
+        clickCount 计数器区分单/双击
+      </td>
+    </tr>
+    <tr>
+      <td><strong>模块二</strong><br>待机小动作</td>
+      <td>
+        眨眼 50%<br>台词 20%<br>伸懒腰 15%<br>转头 15%
+      </td>
+      <td>
+        真实逐帧精灵动画（图片存在时）<br>
+        CSS transform 回退（图片缺失时）
+      </td>
+      <td>
+        usePetIdleAnimations Hook<br>
+        每 5-15s 随机触发<br>
+        点击/拖拽时立即中断
+      </td>
+    </tr>
+    <tr>
+      <td><strong>模块三</strong><br>拖拽反馈</td>
+      <td>
+        拖拽中<br>拖拽结束
+      </td>
+      <td>
+        sleepy 表情 + rotate(-10°~10°)<br>
+        下蹲 8px → 弹起归位 (petLanding)
+      </td>
+      <td>
+        pointermove 触发表情切换<br>
+        pointerup 触发 CSS 落地动画
+      </td>
+    </tr>
+    <tr>
+      <td><strong>模块四</strong><br>边缘反应</td>
+      <td>
+        拖到屏幕边缘 &lt;30px<br>
+        拖到底部边缘
+      </td>
+      <td>
+        work 表情 + 自动走回安全区<br>
+        sleepy + "差点掉下去！" + 爬回
+      </td>
+      <td>
+        screen.width/height 边界检测<br>
+        30 步 ease-in-out 动画行走
+      </td>
+    </tr>
+  </table>
+</div>
+
+<!-- 精灵帧动画系统 -->
+<h3>4.3 精灵帧动画引擎</h3>
+
+<div class="card">
+  <p>为眨眼/伸懒腰/转头提供<strong>真实逐帧动画</strong>，架构如下：</p>
+
+  <pre>
+ANIMATION_FRAME_CONFIG (petConfig.ts)
+├── blink:   3帧 × 55ms  ── janet-blink-{1,2,3}.png
+├── stretch: 3帧 × 400ms ── janet-stretch-{1,2,3}.png
+└── look:    3帧 × 500ms ── janet-look-{1,2,3}.png
+
+帧动画引擎流程：
+  1. usePetIdleAnimations 发出 currentAnim = "blink"|"stretch"|"look"
+  2. PetApp 中 useEffect 监听 currentAnim
+  3. 用 ANIMATION_FRAME_CONFIG 计算帧路径 & 帧速
+  4. setInterval 逐帧更新 frameIndex → 切换 &lt;img src&gt;
+  5. onError 触发 → setFrameFailed(true) → 回退 CSS transform 动画
+
+路径解析优先级：
+  /assets/pet/{当前服装}/janet-blink-1.png
+  → /assets/pet/default/janet-blink-1.png
+  → /assets/pet/janet-blink-1.png
+  </pre>
+</div>
+
+<!-- AI 引擎 -->
+<h3>4.4 AI 引擎层</h3>
+
+<div class="card-group">
+  <div class="card">
+    <h4>dayScriptEngine（日程引擎）</h4>
+    <p>按 <strong>"时间剧本"</strong> 驱动角色行为：</p>
+    <ul>
+      <li>每分钟检查一次预定义日程表（起床问候、三餐提醒、睡前关怀等）</li>
+      <li>根据当前时间 + 用户活跃状态触发对应事件</li>
+      <li>事件转换为聊天消息推送到主窗口</li>
+      <li>支持 <strong>追赶机制</strong>（catch-up）：上线后补发离线期间的遗漏事件</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h4>thoughtChain（思维链）</h4>
+    <p>生成回复时的内部推理过程：</p>
+    <ol>
+      <li><strong>意图识别</strong>：判断用户是在闲聊/求助/抱怨</li>
+      <li><strong>角色对齐</strong>：从 identityCard 加载人设约束</li>
+      <li><strong>记忆检索</strong>：调用 retrievalEngine 获取相关记忆</li>
+      <li><strong>回复生成</strong>：组装 prompt → 调 LLM → 解析输出</li>
+    </ol>
+  </div>
+  <div class="card">
+    <h4>diaryEngine（日记引擎）</h4>
+    <p>每日自动生成 AI 日记：</p>
+    <ul>
+      <li>统计今日聊天记录 + 日程事件 + 记忆变更</li>
+      <li>组装 prompt 调用 LLM 生成摘要式日记</li>
+      <li>支持 <strong>缺失补全</strong>（generateMissingDiaries）和 <strong>草稿即存</strong>（页面关闭时）</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h4>memoryEngine（记忆引擎）</h4>
+    <p>从聊天中<strong>自动提取结构化记忆</strong>：</p>
+    <ul>
+      <li>用户空闲 ≥30 分钟时触发静默提取</li>
+      <li>提取用户偏好、事实、关系等信息</li>
+      <li>生成 embedding 向量存入 SQLite</li>
+      <li>retrievalEngine 在对话时召回相关记忆</li>
+    </ul>
+  </div>
+</div>
+
+<!-- NSFW 图片触发机制 -->
+<h3>4.5 NSFW 图片触发机制</h3>
+
+<div class="card">
+  <h4>触发场景</h4>
+  <p>当聊天对话中检测到 NSFW 相关关键词或上下文意图时，系统自动从通用 Grok API 链路切出，进入专用 NSFW 配图流程。</p>
+
+  <h4>链路流程</h4>
+  <pre>
+用户消息 → 意图识别 (NSFW 检测)
+    │
+    ├── 非 NSFW → 普通 Grok 文本回复（无配图）
+    │
+    └── NSFW 触发 ──→ nsfwImageBank.ts 接管
+          │
+          ├─→ Grok API 生成场景化 prompt
+          │     ├── 注入角色人设 (identityCard)
+          │     ├── 注入当前服装/场景描述
+          │     └── 输出 anime style 生图 prompt
+          │
+          ├─→ imageGenService.ts → WanxProvider.ts
+          │     └── wanx2.1-t2i-turbo (anime style)
+          │
+          └─→ 图片写入本地 → Markdown 渲染回聊天界面
+  </pre>
+
+  <h4>设计决策</h4>
+  <ul>
+    <li><strong>为什么独立模块</strong>：NSFW 内容需要独立的安全校验、缓存策略和触发规则，不应混入通用图片生成流程。</li>
+    <li><strong>为什么用 anime style</strong>：与 Janet 的整体美术风格一致，写实风会产生违和感。</li>
+    <li><strong>prompt 注入策略</strong>：通过场景描述 + 服装状态 + 角色身份三要素注入，保证生成图片的角色一致性和场景贴合度。</li>
+  </ul>
+</div>
+
+<!-- 数据流 -->
+<h2>五、数据流</h2>
+
+<pre>
+用户输入 (ChatPage)
+    │
+    ├─→ thoughtChain.ts          ← 思维链处理
+    │     ├─→ identityCard.ts    ← 角色人设约束
+    │     ├─→ retrievalEngine.ts ← 记忆召回
+    │     └─→ promptBuilder.ts   ← 组装最终 prompt
+    │
+    ├─→ AIAPIClient              ← 调用 LLM
+    │
+    ├─→ 流式返回 → MarkdownRenderer → 渲染
+    │
+    ├─→ chatStore.addMessage()   ← 持久化到 zustand
+    │     └─→ db.ts → SQLite     ← 写入 chat_history 表
+    │
+    ├─→ memoryEngine.extract()   ← 异步提取记忆
+    │     └─→ embeddingService → SQLite memory_embedding
+    │
+    └─→ dayScriptEngine          ← 每 60s 轮询日程
+          └─→ 主动消息 → chatStore.appendMessageToConversation()
+</pre>
+
+<!-- 数据库 -->
+<h2>六、数据库设计 (SQLite)</h2>
+
+<table>
+  <tr><th>表名</th><th>说明</th><th>关键字段</th></tr>
+  <tr>
+    <td><code>chat_history</code></td>
+    <td>聊天记录</td>
+    <td>id, conversation_id, role, content, timestamp</td>
+  </tr>
+  <tr>
+    <td><code>event_stream</code></td>
+    <td>事件流 (日程/情绪)</td>
+    <td>id, timestamp, type, content, mood_impact</td>
+  </tr>
+  <tr>
+    <td><code>user_memory</code></td>
+    <td>结构化记忆</td>
+    <td>key, value, category, access_count, weight</td>
+  </tr>
+  <tr>
+    <td><code>memory_embedding</code></td>
+    <td>记忆向量</td>
+    <td>memory_key, embedding(blob), model, dimensions</td>
+  </tr>
+  <tr>
+    <td><code>diary_entries</code></td>
+    <td>日记（YYYY-MM-DD 粒度，覆盖即存）</td>
+    <td>id, date(唯一), title, content, mood_score</td>
+  </tr>
+  <tr>
+    <td><code>conversation_summaries</code></td>
+    <td>对话摘要</td>
+    <td>id, conversation_id, summary, topics, start/end_time</td>
+  </tr>
+</table>
+
+<!-- 通信架构 -->
+<h2>七、通信架构</h2>
+
+<div class="card-group">
+  <div class="card">
+    <h4>前端 → Rust</h4>
+    <pre>import { invoke } from "@tauri-apps/api/core";
+
+// 打开桌宠
+invoke("create_pet_window");
+
+// 移动桌宠窗口
+invoke("set_pet_position", { x: 100, y: 200 });</pre>
+  </div>
+  <div class="card">
+    <h4>Rust → 前端</h4>
+    <pre>// Rust 侧发射事件
+app.emit("navigate-to-settings", ());
+
+// JS 侧监听
+import { listen } from "@tauri-apps/api/event";
+listen("navigate-to-settings", () => {
+  navigate("/settings");
+});</pre>
+  </div>
+  <div class="card">
+    <h4>主窗口 ↔ 桌宠窗口</h4>
+    <p>通过 Rust 作为中继：</p>
+    <pre>主窗口 ──invoke──→ Rust ──emit──→ 桌宠窗口
+桌宠窗口 ──invoke──→ Rust ──emit──→ 主窗口</pre>
+  </div>
+  <div class="card">
+    <h4>LLM API</h4>
+    <pre>AIAPIClient → providers.ts (多后端路由器)
+  ├── OpenAI (GPT-4o / GPT-4o-mini)
+  ├── 阿里云 (通义千问)
+  └── 按 Token 用量 / 延迟 动态切换</pre>
+  </div>
+</div>
+
+<!-- 外部集成 -->
+<h2>八、外部集成</h2>
+
+<table>
+  <tr><th>集成</th><th>文件</th><th>说明</th></tr>
+  <tr>
+    <td>Telegram Bot</td>
+    <td>telegramBridge.ts</td>
+    <td>通过 Telegram Bot API 轮询消息，支持手机端远程与 Janet 聊天。注意：Telegram 需要走代理通道，不走直连。</td>
+  </tr>
+  <tr>
+    <td>全局快捷键</td>
+    <td>lib.rs (Rust)</td>
+    <td>Tauri global-shortcut 插件注册热键，快捷打开桌宠/主窗口</td>
+  </tr>
+  <tr>
+    <td>AI 生图</td>
+    <td>imageGenService.ts<br>WanxProvider.ts</td>
+    <td>云端 API 生图（详见下方方案）</td>
+  </tr>
+</table>
+
+<h3>8.1 AI 生图技术细节</h3>
+
+<div class="card">
+  <h4>模型选型</h4>
+  <table>
+    <tr><th>决策</th><th>选型</th><th>原因</th></tr>
+    <tr>
+      <td>模型</td>
+      <td><strong>wanx2.1-t2i-turbo</strong></td>
+      <td>生成速度快、anime style 质量高，适合实时聊天配图场景</td>
+    </tr>
+    <tr>
+      <td>风格</td>
+      <td><strong>anime style（二次元）</strong></td>
+      <td>与 Janet 角色人设和整体产品风格一致，写实风会产生违和感</td>
+    </tr>
+    <tr>
+      <td>部署</td>
+      <td><strong>云端 API</strong></td>
+      <td>已砍掉本地 ComfyUI 方案，减少 GPU 硬件依赖和本地资源消耗</td>
+    </tr>
+  </table>
+
+  <h4>Prompt 生成策略</h4>
+  <pre>
+场景 → 参考图描述注入 prompt：
+
+  1. imagePromptEngine 根据当前对话上下文提取关键场景元素
+     （角色身份 + 服装状态 + 情绪 + 环境场景）
+  
+  2. 组装 anime style prompt 模板：
+     "anime style, high quality, {角色描述}, {服装}, {表情}, {场景}, {动作}"
+  
+  3. 注入 identityCard 中的人设约束（发色、瞳色、体型等）
+  
+  4. 调用 Wanx API 生成 → 回调写入本地 imageStorageService
+  
+  5. Markdown 渲染器将图片嵌入聊天回复
+  </pre>
+
+  <h4>关键决策记录</h4>
+  <ul>
+    <li><strong>砍掉 ComfyUI 本地部署</strong>：本地 GPU 推理需要用户具备独立显卡且配置复杂，改为云端 API 降低门槛。</li>
+    <li><strong>走 imagePromptEngine 而非直调 API</strong>：prompt 模板化保证角色一致性，避免每次生图都出现不同风格/不同长相的角色。</li>
+    <li><strong>NSFW 链路独立</strong>：NSFW 配图走独立的 nsfwImageBank → Grok prompt → Wanx 链路，不混入通用生图流程。</li>
+  </ul>
+</div>
+
+<!-- 部署 / 构建 -->
+<h2>九、构建与运行</h2>
+
+<pre>
+# 开发模式（前端热更新 + Tauri）
+npm run tauri dev
+
+# 仅前端开发（最快，用于调试 UI）
+npm run dev
+
+# 生产构建
+npm run tauri build    # Windows .msi / macOS .dmg
+
+# 桌面一键启动（开发用）
+start.bat              # 依次启动 vite dev server + tauri dev
+</pre>
+
+<!-- ============================================ -->
+<!-- 版本记录 -->
+<!-- ============================================ -->
+<h2>十、版本演进</h2>
+
+<table>
+  <tr><th>版本</th><th>里程碑</th></tr>
+  <tr><td>v0.1 - v0.2</td><td>基础聊天、Tauri 窗口、SQLite 存储</td></tr>
+  <tr><td>v0.3</td><td>桌面宠物窗口、日程引擎、记忆提取、AI 生图</td></tr>
+  <tr><td>v0.3.5</td><td>换装系统（5 套服装）、右键菜单、闲置台词</td></tr>
+  <tr><td>v0.3.7</td><td>交互反馈四模块：单/双击/长按、待机小动作、拖拽反馈、边缘反应；精灵帧动画引擎</td></tr>
+  <tr><td>v0.4.0 (当前)</td><td>换装子菜单、按键冲突修复、技术方案与工作清单文档</td></tr>
+</table>
+
+<p style="text-align:center; color:var(--muted); margin-top:48px;">
+  — End of Document —
+</p>
+
+</div>
+</body>
+</html>
