@@ -135,3 +135,37 @@ Janet：（不会列清单，提示"发 /list 就可以看到"）
 /remind → ⏰ 设置提醒
 /push   → 📢 定时推送
 /list   → 📋 查看任务
+
+--- 十三、动态内容推送（v3） ---
+
+新增两类自动推送内容，无需 API Key，定时获取实时数据：
+
+1）GitHub Trending 热门项目 Top 5
+  - API：https://api.github.com/search/repositories （免费，无需 Key）
+  - 频率：建议每天推送 1 次
+  - 降级：请求失败时返回兜底文案
+
+2）AI 资讯早报（最新 5 篇）
+  - 源：雷锋网 RSS / 机器之心 RSS / 36氪 AI RSS（自动降级切换）
+  - 频率：建议每天推送 1 次
+  - 降级：所有源失效时返回兜底文案
+
+创建命令示例：
+  - 直接输入：  \u201C推送 每天 09:00 github热门\u201D
+  - 直接输入：  \u201C推送 工作日 09:00 AI资讯\u201D
+  - 直接输入：  \u201C推送 每天 15:00 代码趋势\u201D
+
+手动创建步骤：
+  1. 发送 /push → Janet 询问频率
+  2. 回复\u201C每天\u201D → Janet 询问时间
+  3. 回复\u201C09:00\u201D → Janet 询问内容
+  4. 回复\u201CGitHub热门\u201D → Janet 自动识别为 github_trending
+  5. 回复\u201C确认\u201D即可创建
+
+任务列表中，动态内容任务会有 📰 / 🔥 标记。
+
+测试方法：
+  npx tsx test_fetch.ts
+
+  该脚本独立请求 GitHub API 和 RSS 源，打印格式化结果。
+  依赖 Node.js 18+ 原生 fetch，无需额外安装依赖。

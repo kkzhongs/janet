@@ -10,6 +10,7 @@ import { useSettingsStore } from "@/stores/settingsStore";
 import { AIAPIClient } from "@/services/api/client";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { readTextFile, writeTextFile, exists } from "@tauri-apps/plugin-fs";
+import { fetchDynamicContent, type ContentProvider } from "@/services/dynamicContentService";
 
 // ==================== 类型定义 ====================
 
@@ -20,7 +21,8 @@ export interface TaskItem {
   title: string;
   type: TaskType;
   time: string;            // once: "YYYY-MM-DD HH:MM"  循环: "HH:MM"
-  content: string;          // 提醒时发送给用户的内容
+  content: string;          // 提醒时发送给用户的内容（provider 存在时作为兜底文案）
+  provider?: ContentProvider; // 动态内容源：github_trending / ai_news
   source: "user" | "preset"; // 用户自定 / 系统预设
   enabled: boolean;
   done: boolean;            // 仅 once 类型使用
@@ -231,11 +233,21 @@ export async function handleCreateStep(userInput: string): Promise<string | null
     // 对于 push 模式，尝试匹配预设文案
     let finalContent = input;
     let source: "user" | "preset" = "user";
+    let provider: ContentProvider | undefined;
+
     if (cs.mode === "push") {
       const preset = getPresetContent(input);
       if (preset) {
         finalContent = preset;
         source = "preset";
+      }
+
+      // 检测动态内容 provider
+      const inputLower = input.toLowerCase();
+      if (/ai.?资讯|ai.?早报|ai.?新闻|人工智能/.test(inputLower)) {
+        provider = "ai_news";
+      } else if (/github|代码趋势|开源项目|热门项目|github.?热门|github.?趋势|技术趋势/.test(inputLower)) {
+        provider = "github_trending";
       }
     }
 
@@ -245,6 +257,7 @@ export async function handleCreateStep(userInput: string): Promise<string | null
       type: cs.taskType || "daily",
       time: cs.time || "09:00",
       content: finalContent,
+      provider,
       source,
       enabled: true,
       done: false,
@@ -337,6 +350,7 @@ export function tryParseRemindOrPush(
       type: parsed.type,
       time: parsed.time || "09:00",
       content: parsed.content || parsed.title,
+      provider: parsed.provider,
       source: parsed.source || "user",
       enabled: true,
       done: false,
@@ -446,12 +460,21 @@ function smartParsePush(input: string): Partial<TaskItem> | null {
   // 标题：剩余文字，去掉"推送"等前缀词
   const title = remaining.replace(/推送|提醒|消息/g, "").trim() || "未命名推送";
 
+  // 检测 provider
+  let provider: ContentProvider | undefined;
+  const titleLower = title.toLowerCase();
+  if (/ai.?资讯|ai.?早报|ai.?新闻|人工智能/.test(titleLower)) {
+    provider = "ai_news";
+  } else if (/github|代码趋势|开源项目|热门项目|github.?热门|github.?趋势|技术趋势/.test(titleLower)) {
+    provider = "github_trending";
+  }
+
   // 匹配预设内容
   const presetContent = getPresetContent(title);
   const source: "user" | "preset" = presetContent ? "preset" : "user";
   const content = presetContent || title;
 
-  return { type: taskType, time: timeResult || "09:00", title, content, source };
+  return { type: taskType, time: timeResult || "09:00", title, content, source, provider };
 }
 
 // ==================== 待确认任务暂存 ====================
@@ -625,13 +648,15 @@ function migrateTask(raw: Record<string, unknown>): TaskItem {
   const hasType = typeof raw.type === "string";
 
   if (hasType) {
-    // v2 格式，补齐缺失字段
+    // v2+ 格式，补齐缺失字段
+    const provider = raw.provider as ContentProvider | undefined;
     return {
       id: String(raw.id || generateTaskId()),
       title: String(raw.title || raw.content || ""),
       type: raw.type as TaskType,
       time: String(raw.time || "09:00"),
       content: String(raw.content || ""),
+      provider,
       source: (raw.source === "preset" ? "preset" : "user") as "user" | "preset",
       enabled: raw.enabled !== false,
       done: raw.done === true,
@@ -748,7 +773,8 @@ export async function buildTaskListReply(): Promise<{
       const idx = onceTasks.length + i;
       const icon = numberIcons[idx] || `${idx + 1}️⃣`;
       const typeLabel = typeToLabel(task.type);
-      text += `${icon} ${typeLabel} ${task.time} ${task.title}\n`;
+      const providerTag = task.provider === "ai_news" ? " 📰" : task.provider === "github_trending" ? " 🔥" : "";
+      text += `${icon} ${typeLabel} ${task.time} ${task.title}${providerTag}\n`;
     }
   }
 
@@ -759,10 +785,11 @@ export async function buildTaskListReply(): Promise<{
       const task = pausedAll[i];
       const idx = onceTasks.length + recurringTasks.length + i;
       const icon = numberIcons[idx] || `${idx + 1}️⃣`;
+      const providerTag = task.provider === "ai_news" ? " 📰" : task.provider === "github_trending" ? " 🔥" : "";
       if (task.type === "once") {
         text += `${icon} ${formatTaskTime(task)} ${task.title}\n`;
       } else {
-        text += `${icon} ${typeToLabel(task.type)} ${task.time} ${task.title}\n`;
+        text += `${icon} ${typeToLabel(task.type)} ${task.time} ${task.title}${providerTag}\n`;
       }
     }
   }
@@ -1034,8 +1061,17 @@ async function checkDueTasks(
       // 防止同一天重复触发
       if (task.last_triggered === nowDate) continue;
 
+      // 根据 provider 获取动态内容
+      let text: string;
+      if (task.provider) {
+        console.log(`[TaskManager] 获取动态内容: provider=${task.provider}, task="${task.title}"`);
+        text = await fetchDynamicContent(task.provider);
+      } else {
+        text = task.content;
+      }
+
       console.log(`[TaskManager] 发送循环提醒: "${task.title}" (${task.type} ${task.time})`);
-      await sendReminder(settings.telegramChatId, settings.telegramBotToken, task.content);
+      await sendReminder(settings.telegramChatId, settings.telegramBotToken, text);
 
       task.last_triggered = nowDate;
       hasChanges = true;
