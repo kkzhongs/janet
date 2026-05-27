@@ -94,6 +94,34 @@ export function buildAnimePrompt(ctx: ImageGenContext): string {
   return parts.filter(Boolean).join(", ");
 }
 
+export function buildMomentPrompt(ctx: ImageGenContext): string {
+  const lighting =
+    ctx.timeOfDay === "晚上"
+      ? "warm indoor lighting, cozy atmosphere, soft shadows"
+      : ctx.timeOfDay === "下午"
+        ? "afternoon sunlight, warm golden tones, gentle glow"
+        : "bright natural lighting, clear and fresh atmosphere";
+
+  const moodDesc =
+    (ctx.mood ?? 0) > 0
+      ? "warm, inviting, pleasant atmosphere"
+      : (ctx.mood ?? 0) < -3
+        ? "slightly moody, quiet atmosphere"
+        : "calm, neutral atmosphere";
+
+  const parts = [
+    "anime style illustration",
+    ctx.scene,
+    lighting,
+    moodDesc,
+    "detailed, high quality illustration",
+    "beautiful color palette",
+    "soft shading, clean line art",
+  ];
+
+  return parts.filter(Boolean).join(", ");
+}
+
 export const DEFAULT_NEGATIVE_PROMPT = [
   "photorealistic",
   "3d render",

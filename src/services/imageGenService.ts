@@ -1,6 +1,7 @@
 import { WanxProvider, WanxResult } from "@/providers/WanxProvider";
 import {
   buildAnimePrompt,
+  buildMomentPrompt,
   selectReferenceImage,
   getOutfitPrompt,
   DEFAULT_NEGATIVE_PROMPT,
@@ -79,5 +80,51 @@ export async function generateImage(req: ImageGenRequest): Promise<ImageGenRespo
     };
   } finally {
     isGenerating = false;
+  }
+}
+
+export async function generateMomentImage(req: ImageGenRequest): Promise<ImageGenResponse> {
+  const apiKey = useSettingsStore.getState().wanxApiKey;
+  if (!apiKey) {
+    return { success: false, error: "未配置通义万相 API Key" };
+  }
+
+  try {
+    const prompt = buildMomentPrompt(req.ctx);
+    console.log("[ImageGen] 朋友圈配图 prompt:", prompt);
+
+    const provider = new WanxProvider(apiKey);
+    const result: WanxResult = await provider.generate({
+      prompt,
+      negativePrompt: DEFAULT_NEGATIVE_PROMPT,
+    });
+
+    if (!result.success) {
+      return {
+        success: false,
+        error: result.error || "朋友圈配图生成失败",
+        prompt,
+      };
+    }
+
+    let localPath: string | undefined;
+    try {
+      localPath = await saveImage(result.imageUrl!, "moment", prompt);
+    } catch (saveErr) {
+      console.warn("[imageGen] 朋友圈配图保存失败:", saveErr);
+    }
+
+    return {
+      success: true,
+      imageUrl: result.imageUrl,
+      localPath,
+      prompt,
+    };
+  } catch (error) {
+    console.error("[imageGen] 朋友圈配图生成异常:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "未知错误",
+    };
   }
 }

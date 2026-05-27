@@ -358,7 +358,7 @@
 
 <div class="hero-note">
   <strong>当前最高优先级已经变了：</strong>
-  不是继续堆页面壳，也不是立刻冲多 Agent，而是先把 Janet 从“强人格聊天系统”补成“带人格外壳的 Assistant Runtime”。
+  不是继续堆页面壳，也不是立刻冲多 Agent，而是先把 Janet 从"强人格聊天系统"补成"带人格外壳的 Assistant Runtime"。
 </div>
 
 <div class="toc">
@@ -367,24 +367,25 @@
   <a href="#s2">Runtime 底座</a>
   <a href="#s3">灵魂工程</a>
   <a href="#s4">功能模块队列</a>
-  <a href="#s5">暂缓事项</a>
+  <a href="#s6">后续工作方向</a>
+  <a href="#s7">暂缓事项</a>
 </div>
 
 <div class="summary">
   <div class="summary-card">
-    <div class="num" style="color: var(--green)">9</div>
+    <div class="num" style="color: var(--green)">13</div>
     <div class="label">已稳核心资产</div>
   </div>
   <div class="summary-card">
-    <div class="num" style="color: var(--accent)">8</div>
+    <div class="num" style="color: var(--accent)">4</div>
     <div class="label">当前 P0 必做</div>
   </div>
   <div class="summary-card">
-    <div class="num" style="color: var(--orange)">19</div>
+    <div class="num" style="color: var(--orange)">15</div>
     <div class="label">P1 / P2 下一阶段</div>
   </div>
   <div class="summary-card">
-    <div class="num" style="color: var(--pink)">5</div>
+    <div class="num" style="color: var(--pink)">6</div>
       <div class="label">明确暂缓项</div>
     </div>
   </div>
@@ -411,7 +412,7 @@
       <li class="task-item done">
         <span class="check">✓</span>
         <div class="task-body">
-          <div class="task-title">开发顺序改为“先补 Runtime，再叠上层能力”</div>
+          <div class="task-title">开发顺序改为"先补 Runtime，再叠上层能力"</div>
           <div class="task-desc">优先顺序：统一记忆 → 拆轻 `chatStore` → Conversation / Task → Tool / Skill → Workflow → Multi-Agent。</div>
           <div class="task-tags"><span class="tt tt-infra">路线</span></div>
         </div>
@@ -442,23 +443,23 @@
   <div class="phase p1">
     <div class="phase-header">
       <span class="badge">P0 · 先做</span>
-      <span class="stat-row"><span>0 / 4 项</span><span class="total">第一阶段只做这四件事，不要扩散</span></span>
+      <span class="stat-row"><span>2 / 4 项</span><span class="total">第一阶段只做这四件事，不要扩散</span></span>
     </div>
-    <div class="progress-bar"><div class="progress-fill" style="width: 0%"></div></div>
+    <div class="progress-bar"><div class="progress-fill" style="width: 50%"></div></div>
     <ul class="task-list">
-      <li class="task-item todo">
+      <li class="task-item done">
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">统一记忆模型</div>
-          <div class="task-desc">明确 working / short-term / episodic / semantic / procedural memory，并把 `user_memory`、`event_stream`、`diary`、`chat_history` 映射到对应层。</div>
+          <div class="task-desc">✅ 已完成：semantic + episodic 分层已实现，`src/runtime/memory/service.ts` 已定义统一接口。</div>
           <div class="task-tags"><span class="tt tt-ai">记忆</span><span class="tt tt-infra">类型</span></div>
         </div>
       </li>
-      <li class="task-item todo">
+      <li class="task-item done">
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">建立 memory service / runtime 雏形</div>
-          <div class="task-desc">统一读取入口和写回入口，先明确 `memoryStore` 的最终定位，再决定是保留 UI 缓存还是逐步迁移。</div>
+          <div class="task-desc">✅ 已完成：`searchRelevantMemories`、`formatMemoriesForPrompt` 已接入 chatStore 使用。</div>
           <div class="task-tags"><span class="tt tt-infra">Runtime</span><span class="tt tt-be">SQLite</span></div>
         </div>
       </li>
@@ -466,7 +467,7 @@
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">拆轻 `chatStore`</div>
-          <div class="task-desc">把记忆读取、模型路由、任务入口判断等职责移出，让 `chatStore` 回到会话状态管理本身。</div>
+          <div class="task-desc">⚠️ 部分完成：记忆读取已移出，但模型路由、NSFW 检测、能量恢复等逻辑仍在 chatStore 内。</div>
           <div class="task-tags"><span class="tt tt-fe">状态层</span><span class="tt tt-infra">重构</span></div>
         </div>
       </li>
@@ -474,7 +475,7 @@
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">建立最小 Conversation / Task 入口</div>
-          <div class="task-desc">至少能区分普通聊天、查询型请求、执行型请求，为后续 Tool / Skill 留出正式入口。</div>
+          <div class="task-desc">⚠️ 部分完成：已有 `resolveModelRoute` 分流聊天/NSFW，但缺少正式的 Task Runtime 抽象。</div>
           <div class="task-tags"><span class="tt tt-ai">意图识别</span><span class="tt tt-infra">Task</span></div>
         </div>
       </li>
@@ -491,7 +492,7 @@
       <li class="task-item todo">
         <span class="check">✓</span>
         <div class="task-body">
-          <div class="task-title">能清楚回答“系统现在有哪些记忆层”</div>
+          <div class="task-title">能清楚回答"系统现在有哪些记忆层"</div>
           <div class="task-desc">接手者读完代码后，不会再对长期记忆、事件流、聊天上下文、日记的边界混淆。</div>
           <div class="task-tags"><span class="tt tt-infra">验收</span></div>
         </div>
@@ -508,7 +509,7 @@
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">聊天与执行请求开始正式分流</div>
-          <div class="task-desc">哪怕还没有完整 Tool Runtime，也要先让“聊天”和“做事”不再落进同一个模糊分支。</div>
+          <div class="task-desc">哪怕还没有完整 Tool Runtime，也要先让"聊天"和"做事"不再落进同一个模糊分支。</div>
           <div class="task-tags"><span class="tt tt-ai">分流</span><span class="tt tt-infra">验收</span></div>
         </div>
       </li>
@@ -546,7 +547,7 @@
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">实现第一个真实 Skill</div>
-          <div class="task-desc">优先做“文件整理”“文本改写”或“项目总结”这种低风险、高确定性的技能，用来验证 Skill + Tool + Confirm 全链路。</div>
+          <div class="task-desc">优先做"文件整理""文本改写"或"项目总结"这种低风险、高确定性的技能，用来验证 Skill + Tool + Confirm 全链路。</div>
           <div class="task-tags"><span class="tt tt-ai">Skill</span><span class="tt tt-fe">对话接入</span></div>
         </div>
       </li>
@@ -572,7 +573,7 @@
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">建立最小 Workflow Runtime</div>
-          <div class="task-desc">补 `execute(node, context)` 一类正式接口，让 workflow 从“可视化壳”升级为“最小执行器”。</div>
+          <div class="task-desc">补 `execute(node, context)` 一类正式接口，让 workflow 从"可视化壳"升级为"最小执行器"。</div>
           <div class="task-tags"><span class="tt tt-infra">Workflow</span></div>
         </div>
       </li>
@@ -580,7 +581,7 @@
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">把执行结果写回 Procedural Memory</div>
-          <div class="task-desc">让 Janet 能从“做过的任务”里积累经验，而不是每次都重新摸索。</div>
+          <div class="task-desc">让 Janet 能从"做过的任务"里积累经验，而不是每次都重新摸索。</div>
           <div class="task-tags"><span class="tt tt-ai">记忆</span><span class="tt tt-infra">Runtime</span></div>
         </div>
       </li>
@@ -636,39 +637,39 @@
   <div class="phase p1">
     <div class="phase-header">
       <span class="badge">P0 · 人格立住</span>
-      <span class="stat-row"><span>0 / 4 项</span><span class="total">先解决人设漂移、Prompt 膨胀、情绪无约束的问题</span></span>
+      <span class="stat-row"><span>4 / 4 项</span><span class="total">先解决人设漂移、Prompt 膨胀、情绪无约束的问题</span></span>
     </div>
-    <div class="progress-bar"><div class="progress-fill" style="width: 0%"></div></div>
+    <div class="progress-bar"><div class="progress-fill" style="width: 100%"></div></div>
     <ul class="task-list">
-      <li class="task-item todo">
+      <li class="task-item done">
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">核心人格卡精简到 500 字以内</div>
-          <div class="task-desc">从 `getPersonalityPrompt()` 中拆出 L0 Core Card，只保留我是谁、性格底色、底线规则、说话风格。</div>
+          <div class="task-desc">✅ 已完成：`IDENTITY_CARD` L0 Core Card 约 200 字，位于 `src/config/identityCard.ts`。</div>
           <div class="task-tags"><span class="tt tt-ai">Prompt</span><span class="tt tt-fe">Persona</span></div>
         </div>
       </li>
-      <li class="task-item todo">
+      <li class="task-item done">
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">改造成 Prompt Deck 分层注入</div>
-          <div class="task-desc">L0 人格卡、L1 状态卡、L2 上下文卡、L3 记忆卡、L4 工具卡按需注入，避免一次性把所有信息塞满 system prompt。</div>
+          <div class="task-desc">✅ 已完成：`buildPromptDeck()` 已实现 L0~L4 分层按需注入，避免一次性塞满 system prompt。</div>
           <div class="task-tags"><span class="tt tt-ai">Prompt</span><span class="tt tt-infra">架构</span></div>
         </div>
       </li>
-      <li class="task-item todo">
+      <li class="task-item done">
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">代码层硬约束：energy / mood 直接影响行为</div>
-          <div class="task-desc">`energy < 20` 时直接拒绝，不走模型；`mood < -5` 时强制简短冷淡，而不是只靠 prompt 暗示。</div>
+          <div class="task-desc">✅ 已完成：`energy < 20` 直接拒绝回复；`mood < -5` 强制简短冷淡，不走模型。</div>
           <div class="task-tags"><span class="tt tt-ai">行为</span><span class="tt tt-fe">聊天</span></div>
         </div>
       </li>
-      <li class="task-item todo">
+      <li class="task-item done">
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">自我确认机制</div>
-          <div class="task-desc">每隔若干轮让 Janet 明确确认“我是谁”，降低长对话中逐渐退化成 generic assistant 的概率。</div>
+          <div class="task-desc">✅ 已完成：每 10 轮静默注入身份锚定，防止退化成 generic assistant。</div>
           <div class="task-tags"><span class="tt tt-ai">人格</span></div>
         </div>
       </li>
@@ -702,7 +703,7 @@
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">向量检索升级</div>
-          <div class="task-desc">为长期事件与回忆引入更可靠的语义检索，避免“搜咖啡找不到手冲豆子”这种关键词匹配盲区。</div>
+          <div class="task-desc">为长期事件与回忆引入更可靠的语义检索，避免"搜咖啡找不到手冲豆子"这种关键词匹配盲区。</div>
           <div class="task-tags"><span class="tt tt-ai">检索</span><span class="tt tt-infra">向量</span></div>
         </div>
       </li>
@@ -728,7 +729,7 @@
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">物理约束可达性检查</div>
-          <div class="task-desc">跨城移动必须存在旅行事件，不能让 Janet 在没有前置条件时“瞬移”换地点。</div>
+          <div class="task-desc">跨城移动必须存在旅行事件，不能让 Janet 在没有前置条件时"瞬移"换地点。</div>
           <div class="task-tags"><span class="tt tt-ai">生活引擎</span></div>
         </div>
       </li>
@@ -752,7 +753,7 @@
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">朋友圈真实感修复</div>
-          <div class="task-desc">补“语义配图 + 智能评论 + 图片缓存验证”，让文案、配图、好友互动终于对得上内容。</div>
+          <div class="task-desc">补"语义配图 + 智能评论 + 图片缓存验证"，让文案、配图、好友互动终于对得上内容。</div>
           <div class="task-tags"><span class="tt tt-ai">朋友圈</span><span class="tt tt-fe">体验</span></div>
         </div>
       </li>
@@ -807,12 +808,12 @@
       <h3>桌面宠物</h3>
       <div class="module-meta">
         <span class="chip ok">已完成：双窗口 + 换装 + 交互</span>
-        <span class="chip next">下一步：美术补齐</span>
+        <span class="chip later">暂缓：Live2D 全身动画</span>
       </div>
       <ul>
         <li>已具备独立窗口、拖拽、右键菜单、换装、基础逐帧动画回退机制。</li>
-        <li>近期优先补动画帧 PNG、各服装表情资源、窗口透明阴影和拖拽性能。</li>
-        <li>宠物跟随主窗口、聊天联动、更多动作属于第二队列。</li>
+        <li>LivePortrait 已验证，因动漫脸检测问题转向 Live2D 方案。</li>
+        <li>Live2D 骨骼动画制作已标记为【暂缓】，待后续启动。</li>
       </ul>
     </div>
 
@@ -824,7 +825,7 @@
       </div>
       <ul>
         <li>已有 MomentsPage 和 socialStore 的基础动态能力。</li>
-        <li>近期重点不是加更多壳，而是先修“文案配图不符、评论不贴内容、缓存不稳”。</li>
+        <li>近期重点不是加更多壳，而是先修"文案配图不符、评论不贴内容、缓存不稳"。</li>
         <li>情感曲线、热力图等展示类能力可在修复后再补。</li>
       </ul>
     </div>
@@ -836,7 +837,7 @@
         <span class="chip next">下一步：Runtime 化</span>
       </div>
       <ul>
-        <li>现阶段不能把它们视作“已经完成的能力系统”，本质还是 UI + 本地数据结构。</li>
+        <li>现阶段不能把它们视作"已经完成的能力系统"，本质还是 UI + 本地数据结构。</li>
         <li>先补 Manifest、Registry、Executor，再考虑可视化编排和预置技能扩展。</li>
         <li>插件市场、社区技能明确属于远期事项。</li>
       </ul>
@@ -851,7 +852,7 @@
       <ul>
         <li>已经有桌宠、Telegram、LLM 后端的基础开关和持久化。</li>
         <li>下一步补主题切换、模型参数、宠物体型透明度、对话历史管理、数据导入导出。</li>
-        <li>保持“必要适配即可”，不为了页面看起来完整而抢占 Runtime 优先级。</li>
+        <li>保持"必要适配即可"，不为了页面看起来完整而抢占 Runtime 优先级。</li>
       </ul>
     </div>
 
@@ -897,13 +898,12 @@
     <div class="module-card">
       <h3>代理分流规则</h3>
       <div class="module-meta">
-        <span class="chip next">待做：P1 高优</span>
-        <span class="chip later">运行环境依赖</span>
+        <span class="chip ok">已完成</span>
+        <span class="chip ok">运行通顺</span>
       </div>
       <ul>
-        <li>Telegram Bot 和 Grok API 需要走代理访问；DeepSeek / 阿里云等国内 API 不能走代理。</li>
-        <li>需要在前端或 Rust 侧实现 API 级别的代理分流：海外 API → 代理通道，国内 API → 直连。</li>
-        <li>否则 Telegram / Grok / 部分 OpenAI 路由会直接不可用。</li>
+        <li>✅ 已完成：Telegram Bot 和 Grok API 走代理，DeepSeek / 阿里云等国内 API 直连。</li>
+        <li>当前代理分流配置运行正常，无需额外改动。</li>
       </ul>
     </div>
 
@@ -922,13 +922,177 @@
   </div>
 </div>
 
-<div class="section" id="s5">
-  <h2>六、暂缓事项</h2>
+<div class="section" id="s6">
+  <h2>六、后续工作方向（按投入产出比排序）</h2>
+
+  <div class="phase p1">
+    <div class="phase-header">
+      <span class="badge">方向一 · 最容易</span>
+      <span class="stat-row"><span>对话式任务管家</span><span class="total">闲聊变待办，无需额外界面</span></span>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" style="width: 0%"></div></div>
+    <ul class="task-list">
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">自然语言理解意图</div>
+          <div class="task-desc">识别"明天下午三点提醒我交报告"、"这周末买牛奶"等时间+任务描述。</div>
+          <div class="task-tags"><span class="tt tt-ai">NLP</span><span class="tt tt-fe">聊天</span></div>
+        </div>
+      </li>
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">待办存储与时间管理</div>
+          <div class="task-desc">解析时间表达式，存入 SQLite，支持循环/单次提醒。</div>
+          <div class="task-tags"><span class="tt tt-be">SQLite</span><span class="tt tt-infra">定时器</span></div>
+        </div>
+      </li>
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">Telegram 定时推送</div>
+          <div class="task-desc">到点通过 Telegram Bot 发送提醒消息，支持确认/延后操作。</div>
+          <div class="task-tags"><span class="tt tt-fe">Telegram</span><span class="tt tt-infra">推送</span></div>
+        </div>
+      </li>
+    </ul>
+  </div>
+
+  <div class="phase p2">
+    <div class="phase-header">
+      <span class="badge">方向二 · 中等</span>
+      <span class="stat-row"><span>信息收纳员</span><span class="total">转发即归档，问答即检索</span></span>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" style="width: 0%"></div></div>
+    <ul class="task-list">
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">Telegram 转发接收</div>
+          <div class="task-desc">监听转发消息，支持文章链接、图片、聊天记录等多种格式。</div>
+          <div class="task-tags"><span class="tt tt-fe">Telegram</span><span class="tt tt-infra">Bot</span></div>
+        </div>
+      </li>
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">内容解析与摘要</div>
+          <div class="task-desc">链接抓取正文、图片 OCR 提取文字，生成 AI 摘要。</div>
+          <div class="task-tags"><span class="tt tt-ai">摘要</span><span class="tt tt-infra">解析</span></div>
+        </div>
+      </li>
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">自动标签与知识库存储</div>
+          <div class="task-desc">AI 自动打标签（如 #AI #投资 #健康），存入知识库支持语义检索。</div>
+          <div class="task-tags"><span class="tt tt-ai">标签</span><span class="tt tt-be">向量库</span></div>
+        </div>
+      </li>
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">自然语言问答检索</div>
+          <div class="task-desc">问"上周那篇讲 AI 的公众号文章说啥了"，能定位并总结内容。</div>
+          <div class="task-tags"><span class="tt tt-ai">RAG</span><span class="tt tt-fe">问答</span></div>
+        </div>
+      </li>
+    </ul>
+  </div>
+
+  <div class="phase p2">
+    <div class="phase-header">
+      <span class="badge">方向三 · 中等偏难</span>
+      <span class="stat-row"><span>日常情报站</span><span class="total">自动秘书群，定时汇报</span></span>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" style="width: 0%"></div></div>
+    <ul class="task-list">
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">天气数据接入</div>
+          <div class="task-desc">接入天气 API，每日推送当地天气、温度、降雨提醒。</div>
+          <div class="task-tags"><span class="tt tt-infra">API</span><span class="tt tt-fe">推送</span></div>
+        </div>
+      </li>
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">股票/基金监控</div>
+          <div class="task-desc">接入金融数据接口，关注列表涨跌、异常波动提醒。</div>
+          <div class="task-tags"><span class="tt tt-infra">API</span><span class="tt tt-fe">监控</span></div>
+        </div>
+      </li>
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">项目动态追踪</div>
+          <div class="task-desc">监控 Janet 项目 GitHub/Gitee 更新、Issue、Release 动态。</div>
+          <div class="task-tags"><span class="tt tt-infra">Webhook</span><span class="tt tt-fe">通知</span></div>
+        </div>
+      </li>
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">定时推送编排</div>
+          <div class="task-desc">支持自定义推送时间、内容组合、优先级排序。</div>
+          <div class="task-tags"><span class="tt tt-infra">定时器</span><span class="tt tt-fe">配置</span></div>
+        </div>
+      </li>
+    </ul>
+  </div>
+
+  <div class="phase p3">
+    <div class="phase-header">
+      <span class="badge">方向四 · 最难</span>
+      <span class="stat-row"><span>文件小秘书</span><span class="total">文件解析 + 长文本处理</span></span>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" style="width: 0%"></div></div>
+    <ul class="task-list">
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">多格式文件解析</div>
+          <div class="task-desc">PDF 文本/表格提取、Excel 结构化读取、图片 OCR。</div>
+          <div class="task-tags"><span class="tt tt-be">解析</span><span class="tt tt-infra">工具</span></div>
+        </div>
+      </li>
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">内容摘要与整理</div>
+          <div class="task-desc">长文档分段摘要、关键信息提取、生成结构化笔记。</div>
+          <div class="task-tags"><span class="tt tt-ai">摘要</span><span class="tt tt-ai">结构化</span></div>
+        </div>
+      </li>
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">文件对比分析</div>
+          <div class="task-desc">对比两份文档差异，高亮变更点，生成对比报告。</div>
+          <div class="task-tags"><span class="tt tt-ai">对比</span><span class="tt tt-infra">算法</span></div>
+        </div>
+      </li>
+      <li class="task-item todo">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">对话式文件交互</div>
+          <div class="task-desc">针对上传文件进行问答，"这份合同第三条约定了什么"。</div>
+          <div class="task-tags"><span class="tt tt-fe">交互</span><span class="tt tt-ai">RAG</span></div>
+        </div>
+      </li>
+    </ul>
+  </div>
+</div>
+
+<div class="section" id="s7">
+  <h2>七、暂缓事项</h2>
 
   <div class="phase p0">
     <div class="phase-header">
       <span class="badge">已定规则</span>
-      <span class="stat-row"><span>5 / 5 项</span><span class="total">短期内不要把精力打散到这里</span></span>
+      <span class="stat-row"><span>6 / 6 项</span><span class="total">短期内不要把精力打散到这里</span></span>
     </div>
     <div class="progress-bar"><div class="progress-fill" style="width: 100%"></div></div>
     <ul class="task-list">
@@ -967,13 +1131,21 @@
           <div class="task-desc">先统一 memory service 和读取抽象层，再分阶段推动 schema 演进，避免一上来重构过猛。</div>
         </div>
       </li>
+      <li class="task-item done">
+        <span class="check">✓</span>
+        <div class="task-body">
+          <div class="task-title">【暂缓】Live2D Cubism 骨骼动画制作</div>
+          <div class="task-desc">全身动画方案已确定为 Live2D，但制作工作量大，标记为暂缓，待后续启动。</div>
+        </div>
+      </li>
     </ul>
   </div>
 </div>
 
 <p class="footer-note">
-  当前执行顺序建议：先完成“第一阶段里程碑”与“灵魂工程 P0”，再推进 Tool / Skill Runtime，最后再开 Workflow 与 Multi-Agent。
+  当前执行顺序建议：先完成"第一阶段里程碑"与"灵魂工程 P0"，再推进 Tool / Skill Runtime，最后再开 Workflow 与 Multi-Agent。
   <br>这份清单已按聊天记录中的最新共识补齐，不再只是一份功能模块待办表。
+  <br><strong>最后更新：2026-05-25</strong> - 已根据实际代码状态更新完成标记。
 </p>
 
 </div>

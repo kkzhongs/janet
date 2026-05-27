@@ -1,10 +1,9 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import { create } from "zustand";
+﻿﻿import { create } from "zustand";
 import { Message, ChatMessage } from "@/services/api/types";
 import { AIAPIClient } from "@/services/api/client";
 import { useSettingsStore } from "./settingsStore";
 import { usePersonaStore } from "./personaStore";
 import { generateImage } from "@/services/imageGenService";
-import { acquireNsfwImage, getNsfwCategoryFromScene } from "@/engine/nsfwImageBank";
 import { summarizeHistory, generateConversationSummary } from "@/services/promptBuilder";
 import { REPLY_RULES, INTIMACY_RULES, AFTERGLOW_RULES } from "@/config/replyRules";
 import {
@@ -1074,6 +1073,7 @@ export const useChatStore = create<ChatState>()(
           const intent = decideImageIntent(content, fullContent);
           console.log("[ImageGen] intent:", ImageIntent[intent], "| user:", content.slice(0, 30));
 
+          // 自动发图已临时禁用（DAILY/FLIRT），仅保留用户主动请求
           if (intent === ImageIntent.USER_REQUEST) {
             try {
               const scene = content.length > 60 ? content.slice(0, 60) : `Janet ${content}`;
@@ -1090,28 +1090,11 @@ export const useChatStore = create<ChatState>()(
               console.warn("[ImageGen] user-request generation exception:", imgErr);
             }
           } else if (intent === ImageIntent.DAILY) {
-            try {
-              const genResult = await generateImage({
-                ctx: { scene: fullContent.slice(0, 80), timeOfDay: "下午", mood: 3 },
-              });
-              if (genResult.success && genResult.localPath) {
-                assistantImageUrl = genResult.localPath;
-                console.log("[ImageGen] daily image generated:", assistantImageUrl);
-              }
-            } catch (imgErr) {
-              console.warn("[ImageGen] daily generation failed:", imgErr);
-            }
+            // 自动发图已临时禁用
+            console.log("[ImageGen] DAILY 自动发图已禁用，跳过");
           } else if (intent === ImageIntent.FLIRT) {
-            const category = getNsfwCategoryFromScene(fullContent) || "embrace";
-            try {
-              const localPath = await acquireNsfwImage(category);
-              if (localPath) {
-                assistantImageUrl = localPath;
-                console.log(`[ImageGen] flirt image acquired (${category}):`, assistantImageUrl);
-              }
-            } catch (imgErr) {
-              console.warn("[ImageGen] flirt image acquisition failed:", imgErr);
-            }
+            // 自动发图已临时禁用
+            console.log("[ImageGen] FLIRT 自动发图已禁用，跳过");
           } else if (intent === ImageIntent.INTIMATE_REJECTED) {
             fullContent += "\n\n（虽然很想给你看，但这个场景我画不出来…用文字陪你吧 💕）";
           }

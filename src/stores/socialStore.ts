@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { generateMomentImage } from "@/services/imageGenService";
+import { ImageGenContext } from "@/engine/imagePromptEngine";
 
 // ==================== 类型定义 ====================
 
@@ -272,7 +274,7 @@ const DEFAULT_MOMENTS: Moment[] = [
     authorName: "Janet",
     authorAvatar: "/assets/Janet头像.png",
     content: "今天回家后边听播客边做了顿番茄意面，不想说话",
-    images: [],
+    images: ["F:\\janet\\janet\\docs\\assets\\家里实拍.png"],
     location: "家里",
     createdAt: Date.now() - 3600000,
     likes: ["suran", "linxiaoxia", "chenyinong", "zhangyuwei"],
@@ -311,7 +313,7 @@ const DEFAULT_MOMENTS: Moment[] = [
     authorName: "Janet",
     authorAvatar: "/assets/Janet头像.png",
     content: "下班路上顺便去花店买了束花，放在你办公室了",
-    images: [],
+    images: ["F:\\janet\\janet\\docs\\assets\\下班后江边放松.png"],
     location: "公司",
     createdAt: Date.now() - 86400000,
     likes: ["suran", "chenyinong"],
@@ -325,7 +327,7 @@ const DEFAULT_MOMENTS: Moment[] = [
     authorName: "Janet",
     authorAvatar: "/assets/Janet头像.png",
     content: "今天画了一幅小画，想给老板看看~ 最近在尝试新的水彩风格",
-    images: [],
+    images: ["F:\\janet\\janet\\docs\\assets\\手绘漫画.png"],
     location: "家里",
     createdAt: Date.now() - 86400000 * 2,
     likes: ["suran", "linxiaoxia"],
@@ -348,7 +350,7 @@ const DEFAULT_MOMENTS: Moment[] = [
     authorName: "Janet",
     authorAvatar: "/assets/Janet头像.png",
     content: "年糕今天又把我的植物啃了...我到底是养了一只猫还是养了一台除草机",
-    images: [],
+    images: ["F:\\janet\\janet\\docs\\assets\\橘猫年糕设定图.jpg"],
     location: "家里",
     createdAt: Date.now() - 86400000 * 3,
     likes: ["suran", "chenyinong"],
@@ -423,6 +425,28 @@ function inferMomentTone(mood: number): MomentTone {
   if (mood <= -3) return "negative";
   return "neutral";
 }
+
+function getTimeOfDay(): "早上" | "下午" | "晚上" {
+  const h = new Date().getHours();
+  if (h >= 6 && h < 12) return "早上";
+  if (h >= 12 && h < 18) return "下午";
+  return "晚上";
+}
+
+const MOMENT_THEME_PROMPTS: Record<MomentTheme, string> = {
+  cat: "a cute orange tabby cat playing at home, cozy indoor setting, warm atmosphere",
+  art: "watercolor painting on desk, art supplies scattered, creative workspace",
+  food: "delicious homemade meal on table, warm lighting, appetizing food photography style",
+  flower: "beautiful fresh flower bouquet, soft natural light, elegant arrangement",
+  scenery: "beautiful outdoor scenery, golden hour lighting, peaceful atmosphere",
+  work: "office desk with laptop and coffee, productive workspace, clean modern style",
+  home: "cozy home interior, warm lighting, comfortable living space",
+  fitness: "yoga mat and fitness equipment, bright gym or home workout space",
+  shopping: "shopping bags and fashion items, stylish retail atmosphere",
+  person: "anime girl selfie, casual pose, natural expression",
+  travel: "travel destination scenery, luggage and passport, adventure atmosphere",
+  general: "cozy daily life scene, warm ambient lighting, peaceful moment",
+};
 
 function generateMomentText(eventContent: string, mood: number): string {
   const theme = inferMomentTheme(eventContent);
@@ -715,6 +739,34 @@ export const useSocialStore = create<SocialState>()(
 
         set((state) => ({ moments: [newMoment, ...state.moments] }));
         setTimeout(() => get().triggerFriendInteractions(newMoment.id), 1000);
+
+        // 异步根据文案主题生成配图
+        if (!options?.images || options.images.length === 0) {
+          const theme = inferMomentTheme(eventContent, location);
+          const scenePrompt = MOMENT_THEME_PROMPTS[theme];
+          const ctx: ImageGenContext = {
+            scene: scenePrompt,
+            mood: mood,
+            timeOfDay: getTimeOfDay(),
+            location: location,
+          };
+          generateMomentImage({ ctx }).then((result) => {
+            if (result.success && result.localPath) {
+              console.log(`[SocialStore] 朋友圈配图生成成功: theme=${theme}, path=${result.localPath}`);
+              set((state) => ({
+                moments: state.moments.map((m) =>
+                  m.id === newMoment.id
+                    ? { ...m, images: [result.localPath!] }
+                    : m
+                ),
+              }));
+            } else {
+              console.warn(`[SocialStore] 朋友圈配图生成失败:`, result.error);
+            }
+          }).catch((err) => {
+            console.warn("[SocialStore] 朋友圈配图生成异常:", err);
+          });
+        }
       },
 
       generateMomentWithImage: (eventContent, mood, imageUrl) => {
@@ -839,7 +891,7 @@ export const useSocialStore = create<SocialState>()(
     }),
     {
       name: "janet-social",
-      version: 5,
+      version: 6,
       partialize: (state) => ({
         moments: state.moments,
         notifications: state.notifications,
@@ -906,6 +958,43 @@ export const useSocialStore = create<SocialState>()(
             }),
           }));
         }
+
+        // v6: 为老旧朋友圈补 images（根据文案关键词匹配静态图片）
+        const ASSETS_DIR = "F:\\janet\\janet\\docs\\assets";
+        if (state.moments) {
+          state.moments = state.moments.map((moment) => {
+            if (moment.images && moment.images.length > 0) return moment;
+            if (moment.authorId !== "xuwenjing") return moment;
+
+            const text = `${moment.content} ${moment.location || ""}`;
+            let image = "";
+
+            if (/(年糕|猫|猫爬架|猫毛|主子)/.test(text)) {
+              image = `${ASSETS_DIR}\\橘猫年糕设定图.jpg`;
+            } else if (/(画|水彩|漫画|插画|配色|绘本|草图)/.test(text)) {
+              image = `${ASSETS_DIR}\\手绘漫画.png`;
+            } else if (/(cos|约尔|自拍|照片|今天的我|发型|镜子)/i.test(text)) {
+              image = `${ASSETS_DIR}\\janet漫画.png`;
+            } else if (/(下班|散步|放松|江边|外面|街景)/.test(text) || /(外面|公司)/.test(moment.location || "")) {
+              image = `${ASSETS_DIR}\\下班后江边放松.png`;
+            } else if (/(做饭|意面|饼干|吃|晚饭|午饭|咖啡|甜品|茶|番茄|美食)/.test(text)) {
+              image = `${ASSETS_DIR}\\家里实拍.png`;
+            } else if (/(花店|花|花束|鲜花|植物|绿植|多肉)/.test(text)) {
+              image = `${ASSETS_DIR}\\下班后江边放松.png`;
+            } else if (/(晚霞|落日|黄昏|夜景|天空|窗外|公园|梧桐|雨|风景|夕阳|月亮)/.test(text)) {
+              image = `${ASSETS_DIR}\\下班后江边放松.png`;
+            } else if (/(旅行|出游|景点|打卡|路上|出发|旅途|出差|机场|高铁)/.test(text)) {
+              image = `${ASSETS_DIR}\\旅行随笔画.png`;
+            } else if (/(健身|瑜伽|跑步|舞|练舞|运动)/.test(text)) {
+              image = `${ASSETS_DIR}\\janet去球赛.png`;
+            } else if (/(家里|沙发|房间|卧室|今天不错|心情好|小确幸|不想说话|安静)/.test(text) || moment.location === "家里") {
+              image = `${ASSETS_DIR}\\家里实拍.png`;
+            }
+
+            return image ? { ...moment, images: [image] } : moment;
+          });
+        }
+
         return state;
       },
     }

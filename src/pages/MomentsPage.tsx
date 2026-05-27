@@ -37,20 +37,35 @@ function inferMomentImages(moment: Moment): string[] {
   const content = moment.content;
   const location = moment.location || "";
 
-  if (/(年糕|猫)/.test(content)) {
+  if (/(年糕|猫|猫爬架|猫毛|主子)/.test(content)) {
     return [buildAssetPath("橘猫年糕设定图.jpg")];
   }
-  if (/(画|水彩|漫画|插画)/.test(content)) {
+  if (/(画|水彩|漫画|插画|配色|绘本|草图)/.test(content)) {
     return [buildAssetPath("手绘漫画.png")];
   }
-  if (/(cos|约尔|自拍|照片)/i.test(content)) {
-    return [buildAssetPath("Janet漫画.png")];
+  if (/(cos|约尔|自拍|照片|今天的我|发型|镜子)/i.test(content)) {
+    return [buildAssetPath("janet漫画.png")];
   }
-  if (/(下班|散步|放松|江边|外面)/.test(content) || /(外面|公司)/.test(location)) {
+  if (/(下班|散步|放松|江边|外面|街景)/.test(content) || /(外面|公司)/.test(location)) {
     return [buildAssetPath("下班后江边放松.png")];
   }
-  if (/(家里|今天不错|心情好|小确幸|不想说话)/.test(content) || location === "家里") {
+  if (/(家里|沙发|房间|卧室|今天不错|心情好|小确幸|不想说话|安静)/.test(content) || location === "家里") {
     return [buildAssetPath("家里实拍.png")];
+  }
+  if (/(做饭|意面|饼干|吃|晚饭|午饭|咖啡|甜品|茶|番茄|美食)/.test(content)) {
+    return [buildAssetPath("家里实拍.png")];
+  }
+  if (/(花店|花|花束|鲜花|植物|绿植|多肉)/.test(content)) {
+    return [buildAssetPath("下班后江边放松.png")];
+  }
+  if (/(晚霞|落日|黄昏|夜景|天空|窗外|公园|梧桐|雨|风景|夕阳|月亮)/.test(content)) {
+    return [buildAssetPath("下班后江边放松.png")];
+  }
+  if (/(旅行|出游|景点|打卡|路上|出发|旅途|出差|机场|高铁)/.test(content)) {
+    return [buildAssetPath("旅行随笔画.png")];
+  }
+  if (/(健身|瑜伽|跑步|舞|练舞|运动)/.test(content)) {
+    return [buildAssetPath("janet去球赛.png")];
   }
 
   return [];
