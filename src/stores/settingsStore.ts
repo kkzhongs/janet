@@ -35,6 +35,8 @@ interface SettingsState {
 
   desktopPetEnabled: boolean;
 
+  userCityOverride: string;
+
   setApiKey: (provider: string, apiKey: string) => void;
   setBaseUrl: (provider: string, baseUrl: string) => void;
   setActiveProvider: (provider: string) => void;
@@ -55,6 +57,7 @@ interface SettingsState {
   setVisionModel: (model: string) => void;
   setWanxApiKey: (key: string) => void;
   setDesktopPetEnabled: (enabled: boolean) => void;
+  setUserCityOverride: (city: string) => void;
   getActiveConfig: () => APIConfig | null;
 }
 
@@ -99,6 +102,8 @@ export const useSettingsStore = create<SettingsState>()(
       wanxApiKey: "sk-2686345afd36475da5f5dd5ffba4027e",
 
       desktopPetEnabled: false,
+
+      userCityOverride: "",
 
       setApiKey: (provider, apiKey) =>
         set((state) => {
@@ -171,6 +176,8 @@ export const useSettingsStore = create<SettingsState>()(
       setWanxApiKey: (key) => set({ wanxApiKey: key }),
 
       setDesktopPetEnabled: (enabled) => set({ desktopPetEnabled: enabled }),
+
+      setUserCityOverride: (city) => set({ userCityOverride: city }),
 
       getActiveConfig: () => {
         const state = get();

@@ -1282,10 +1282,13 @@ export async function initChatStore() {
   try {
     await migrateFromLocalStorage();
     const stored = await loadAllConversations();
-    const conversations: Conversation[] = stored.map(s => ({
-      id: s.id,
-      title: s.title,
-      messages: s.messages.map(m => ({
+    const conversations: Conversation[] = stored.map(s => {
+      const seenIds = new Set<string>();
+      const dedupedMessages = s.messages.filter(m => {
+        if (seenIds.has(m.id)) return false;
+        seenIds.add(m.id);
+        return true;
+      }).map(m => ({
         id: m.id,
         role: m.role,
         content: m.content,
@@ -1294,19 +1297,24 @@ export async function initChatStore() {
         model: m.model,
         timestamp: m.timestamp,
         name: m.name,
-      })),
-      createdAt: s.createdAt,
-      updatedAt: s.updatedAt,
-      model: s.model,
-      provider: s.provider,
-      manualRouteMode: s.manualRouteMode,
-      nsfwTurnsRemaining: s.nsfwTurnsRemaining ?? 0,
-      intimacyLevel: s.intimacyLevel ?? "none",
-      peakIntensity: s.peakIntensity ?? 0,
-      afterglowTurnsRemaining: s.afterglowTurnsRemaining ?? 0,
-      lastExtractedLength: s.lastExtractedLength,
-      userTurnCount: s.userTurnCount,
-    }));
+      }));
+      return {
+        id: s.id,
+        title: s.title,
+        messages: dedupedMessages,
+        createdAt: s.createdAt,
+        updatedAt: s.updatedAt,
+        model: s.model,
+        provider: s.provider,
+        manualRouteMode: s.manualRouteMode,
+        nsfwTurnsRemaining: s.nsfwTurnsRemaining ?? 0,
+        intimacyLevel: s.intimacyLevel ?? "none",
+        peakIntensity: s.peakIntensity ?? 0,
+        afterglowTurnsRemaining: s.afterglowTurnsRemaining ?? 0,
+        lastExtractedLength: s.lastExtractedLength,
+        userTurnCount: s.userTurnCount,
+      };
+    });
 
     const activeId = conversations.length > 0 ? conversations[0].id : null;
     useChatStore.setState({ conversations, activeConversationId: activeId });

@@ -4,6 +4,7 @@
  */
 
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
+import { getLocalWeather, getShanghaiWeather, isRainy, isSnowy, isHot, isCold } from "./weatherService";
 
 const JANET_SIGNATURE = "\n\n—— Janet 的每日情报";
 
@@ -216,9 +217,54 @@ function fallbackAiNews(): string {
   return "资讯源暂时不可用，稍后再试～" + JANET_SIGNATURE;
 }
 
+// ==================== 天气推送 ====================
+
+async function fetchWeatherReport(): Promise<string> {
+  try {
+    const [local, shanghai] = await Promise.all([
+      getLocalWeather(),
+      getShanghaiWeather(),
+    ]);
+
+    const lines: string[] = ["🌤️ **天气简报**", ""];
+
+    if (local) {
+      lines.push(`📍 你所在：${local.city} ${local.conditionText} ${local.temperature}°C`);
+      lines.push(`   ${local.tempMin}°C ~ ${local.tempMax}°C · 湿度${local.humidity}% · 降水概率${local.precipitationProb}%`);
+
+      if (isHot(local.temperature)) {
+        lines.push(`   ⚠️ 高温预警，注意防暑！`);
+      } else if (isCold(local.temperature)) {
+        lines.push(`   ⚠️ 低温提醒，注意保暖！`);
+      }
+      if (isRainy(local.condition)) {
+        lines.push(`   🌂 记得带伞出门`);
+      }
+      if (isSnowy(local.condition)) {
+        lines.push(`   ❄️ 路面可能结冰，出行小心`);
+      }
+    }
+
+    if (shanghai && local && shanghai.city !== local.city) {
+      lines.push("");
+      lines.push(`📍 上海：${shanghai.conditionText} ${shanghai.temperature}°C`);
+      lines.push(`   ${shanghai.tempMin}°C ~ ${shanghai.tempMax}°C`);
+    }
+
+    if (!local && !shanghai) {
+      lines.push("天气数据暂时获取不到，稍后再试~");
+    }
+
+    return lines.join("\n") + JANET_SIGNATURE;
+  } catch (error) {
+    console.error("[DynamicContent] 天气推送失败:", error);
+    return "天气数据暂时获取不到，稍后再试~" + JANET_SIGNATURE;
+  }
+}
+
 // ==================== 统一入口 ====================
 
-export type ContentProvider = "github_trending" | "ai_news";
+export type ContentProvider = "github_trending" | "ai_news" | "weather";
 
 export async function fetchDynamicContent(provider: ContentProvider): Promise<string> {
   switch (provider) {
@@ -226,6 +272,8 @@ export async function fetchDynamicContent(provider: ContentProvider): Promise<st
       return fetchGitHubTrending();
     case "ai_news":
       return fetchAiNews();
+    case "weather":
+      return fetchWeatherReport();
     default:
       return "未知内容源" + JANET_SIGNATURE;
   }

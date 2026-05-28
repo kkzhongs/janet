@@ -38,7 +38,12 @@
         { "url": "https://dashscope.aliyuncs.com/**" },
         { "url": "https://dashscope-result-**.oss-cn-**.aliyuncs.com/**" },
         { "url": "https://api.telegram.org/**" },
-        { "url": "https://**.api.telegram.org/**" }
+        { "url": "https://**.api.telegram.org/**" },
+        { "url": "https://ipapi.co/**" },
+        { "url": "https://ipwho.is/**" },
+        { "url": "http://ip-api.com/**" },
+        { "url": "https://api.open-meteo.com/**" },
+        { "url": "https://api.github.com/**" }
       ]
     },
     "fs:default",

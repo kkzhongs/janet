@@ -248,6 +248,8 @@ export async function handleCreateStep(userInput: string): Promise<string | null
         provider = "ai_news";
       } else if (/github|代码趋势|开源项目|热门项目|github.?热门|github.?趋势|技术趋势/.test(inputLower)) {
         provider = "github_trending";
+      } else if (/天气|天气预报|今日天气|气象/.test(inputLower)) {
+        provider = "weather";
       }
     }
 
@@ -467,6 +469,8 @@ function smartParsePush(input: string): Partial<TaskItem> | null {
     provider = "ai_news";
   } else if (/github|代码趋势|开源项目|热门项目|github.?热门|github.?趋势|技术趋势/.test(titleLower)) {
     provider = "github_trending";
+  } else if (/天气|天气预报|今日天气|气象/.test(titleLower)) {
+    provider = "weather";
   }
 
   // 匹配预设内容
@@ -773,7 +777,7 @@ export async function buildTaskListReply(): Promise<{
       const idx = onceTasks.length + i;
       const icon = numberIcons[idx] || `${idx + 1}️⃣`;
       const typeLabel = typeToLabel(task.type);
-      const providerTag = task.provider === "ai_news" ? " 📰" : task.provider === "github_trending" ? " 🔥" : "";
+      const providerTag = task.provider === "ai_news" ? " 📰" : task.provider === "github_trending" ? " 🔥" : task.provider === "weather" ? " 🌤️" : "";
       text += `${icon} ${typeLabel} ${task.time} ${task.title}${providerTag}\n`;
     }
   }
@@ -785,7 +789,7 @@ export async function buildTaskListReply(): Promise<{
       const task = pausedAll[i];
       const idx = onceTasks.length + recurringTasks.length + i;
       const icon = numberIcons[idx] || `${idx + 1}️⃣`;
-      const providerTag = task.provider === "ai_news" ? " 📰" : task.provider === "github_trending" ? " 🔥" : "";
+      const providerTag = task.provider === "ai_news" ? " 📰" : task.provider === "github_trending" ? " 🔥" : task.provider === "weather" ? " 🌤️" : "";
       if (task.type === "once") {
         text += `${icon} ${formatTaskTime(task)} ${task.title}\n`;
       } else {

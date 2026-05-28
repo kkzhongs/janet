@@ -239,7 +239,7 @@ async function replayDayScriptForDate(date: string, replayAll = false) {
       const chatStore = useChatStore.getState();
       const conversationId = chatStore.ensureConversation("Janet 的离线生活", false);
       const assistantMsg: Message = {
-        id: `offline_msg_${event.id}`,
+        id: `offline_msg_${event.id}_${eventTimestamp}_${Math.random().toString(36).slice(2, 8)}`,
         role: "assistant",
         content: event.content,
         timestamp: eventTimestamp,

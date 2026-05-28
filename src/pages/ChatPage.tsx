@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from "react";
-import { Send, Plus, MoreHorizontal, Heart, Image, MapPin, X } from "lucide-react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { Send, Plus, Image, MapPin, X, CloudSun, RefreshCw } from "lucide-react";
 import { usePersonaStore } from "@/stores/personaStore";
 import { useChatStore } from "@/stores/chatStore";
 import { lifeEngine } from "@/engine/lifeEngine";
@@ -7,27 +7,87 @@ import { thinkAndReply } from "@/engine/thoughtChain";
 import { useSocialStore } from "@/stores/socialStore";
 import MarkdownRenderer from "@/components/MarkdownRenderer";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { useWeatherStore } from "@/stores/weatherStore";
+import { getWeatherDisplayText } from "@/services/weatherService";
 
 export default function ChatPage() {
   const [input, setInput] = useState("");
   const [showThinking, setShowThinking] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [pendingImage, setPendingImage] = useState<{ blobUrl: string; file: File } | null>(null);
+  const [weatherRefreshing, setWeatherRefreshing] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { lifeState, profile, userRelation, updateUserRelation } = usePersonaStore();
   const { conversations, activeConversationId, createConversation, setActiveConversation, sendMessage, isLoading, streamingContent } = useChatStore();
   const { generateMomentFromEvent } = useSocialStore();
+  const weatherStore = useWeatherStore();
+  const localWeather = useWeatherStore((s) => s.localWeather);
+  const shanghaiWeather = useWeatherStore((s) => s.shanghaiWeather);
 
   const activeConv = conversations.find((c) => c.id === activeConversationId);
   const messages = activeConv?.messages || [];
 
-  // 启动生活引擎
   useEffect(() => {
     lifeEngine.start();
     return () => lifeEngine.stop();
   }, []);
+
+  useEffect(() => {
+    weatherStore.fetchAllWeather();
+    const timer = window.setInterval(() => {
+      weatherStore.fetchAllWeather();
+    }, 30 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!localWeather) return;
+    const greeting = weatherStore.getGreeting();
+    if (greeting && activeConversationId) {
+      const conv = useChatStore.getState().conversations.find((c) => c.id === activeConversationId);
+      if (conv && conv.messages.length === 0) {
+        useChatStore.getState().appendMessageToConversation(activeConversationId, {
+          id: `weather-greeting-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          role: "assistant",
+          content: greeting,
+          timestamp: Date.now(),
+        });
+      }
+    }
+  }, [localWeather]);
+
+  useEffect(() => {
+    if (!localWeather || !shanghaiWeather) return;
+    const crossCityMsg = weatherStore.getCrossCityGreeting();
+    if (crossCityMsg && activeConversationId) {
+      useChatStore.getState().appendMessageToConversation(activeConversationId, {
+        id: `cross-city-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        role: "assistant",
+        content: crossCityMsg,
+        timestamp: Date.now(),
+      });
+    }
+  }, [localWeather, shanghaiWeather]);
+
+  useEffect(() => {
+    if (!shanghaiWeather) return;
+    const { location, activity } = weatherStore.getWeatherBasedActivity();
+    const currentLocation = usePersonaStore.getState().lifeState.currentLocation;
+    if (location !== currentLocation) {
+      usePersonaStore.getState().updateLifeState({
+        currentLocation: location,
+        currentActivity: activity,
+      });
+    }
+  }, [shanghaiWeather]);
+
+  const handleWeatherRefresh = useCallback(async () => {
+    setWeatherRefreshing(true);
+    await weatherStore.fetchAllWeather(true);
+    setWeatherRefreshing(false);
+  }, [weatherStore]);
 
   // 自动滚动
   useEffect(() => {
@@ -282,12 +342,18 @@ export default function ChatPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button className="p-2 hover:bg-gray-100 rounded-lg text-gray-500">
-              <Heart size={18} />
-            </button>
-            <button className="p-2 hover:bg-gray-100 rounded-lg text-gray-500">
-              <MoreHorizontal size={18} />
-            </button>
+            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 rounded-lg text-sm text-gray-600 hover:bg-gray-100 transition-colors cursor-default" title={localWeather ? `${localWeather.city} · ${localWeather.conditionText} · ${localWeather.tempMin}°C ~ ${localWeather.tempMax}°C · 湿度${localWeather.humidity}%` : "天气获取中..."}>
+              <CloudSun size={16} className="text-janet-500" />
+              <span>{getWeatherDisplayText(localWeather)}</span>
+              <button
+                onClick={handleWeatherRefresh}
+                className="ml-1 p-0.5 hover:text-janet-600 transition-colors"
+                title="刷新天气"
+                disabled={weatherRefreshing}
+              >
+                <RefreshCw size={12} className={weatherRefreshing ? "animate-spin" : ""} />
+              </button>
+            </div>
           </div>
         </header>
 

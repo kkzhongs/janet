@@ -276,6 +276,51 @@
   .tt-perf  { background: rgba(74, 222, 128, 0.12); color: var(--green); }
   .tt-ai    { background: rgba(192, 132, 252, 0.12); color: var(--purple); }
 
+  .phase-note {
+    padding: 14px 22px;
+    border-top: 1px solid rgba(51, 65, 85, 0.4);
+    font-size: 0.85em;
+    background: rgba(15, 23, 42, 0.18);
+  }
+
+  .phase-note ul {
+    margin: 6px 0 0 16px;
+    padding: 0;
+  }
+
+  .phase-note li {
+    margin-bottom: 3px;
+    color: var(--muted);
+  }
+
+  .phase-note code {
+    background: rgba(56, 189, 248, 0.12);
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-size: 0.92em;
+  }
+
+  .cmd-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .cmd {
+    padding: 6px 12px;
+    background: rgba(56, 189, 248, 0.06);
+    border-radius: 6px;
+    font-size: 0.9em;
+    border-left: 3px solid rgba(56, 189, 248, 0.25);
+  }
+
+  .cmd code {
+    background: rgba(56, 189, 248, 0.14);
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-size: 0.95em;
+  }
+
   .module-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
@@ -927,12 +972,12 @@
 
   <div class="phase p1">
     <div class="phase-header">
-      <span class="badge">方向一 · 最容易</span>
-      <span class="stat-row"><span>对话式任务管家</span><span class="total">闲聊变待办，无需额外界面</span></span>
+      <span class="badge">方向一 · 最容易 ✅</span>
+      <span class="stat-row"><span>对话式任务管家</span><span class="total">3 / 3 项完成 — 闲聊变待办，无需额外界面</span></span>
     </div>
-    <div class="progress-bar"><div class="progress-fill" style="width: 0%"></div></div>
+    <div class="progress-bar"><div class="progress-fill" style="width: 100%"></div></div>
     <ul class="task-list">
-      <li class="task-item todo">
+      <li class="task-item done">
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">自然语言理解意图</div>
@@ -940,15 +985,15 @@
           <div class="task-tags"><span class="tt tt-ai">NLP</span><span class="tt tt-fe">聊天</span></div>
         </div>
       </li>
-      <li class="task-item todo">
+      <li class="task-item done">
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">待办存储与时间管理</div>
-          <div class="task-desc">解析时间表达式，存入 SQLite，支持循环/单次提醒。</div>
-          <div class="task-tags"><span class="tt tt-be">SQLite</span><span class="tt tt-infra">定时器</span></div>
+          <div class="task-desc">解析时间表达式，存入 tasks.json，支持循环/单次提醒。</div>
+          <div class="task-tags"><span class="tt tt-be">tasks.json</span><span class="tt tt-infra">定时器</span></div>
         </div>
       </li>
-      <li class="task-item todo">
+      <li class="task-item done">
         <span class="check">✓</span>
         <div class="task-body">
           <div class="task-title">Telegram 定时推送</div>
@@ -957,6 +1002,27 @@
         </div>
       </li>
     </ul>
+    <div class="phase-note">
+      <strong>实现要点：</strong>
+      <ul>
+        <li>架构：<code>taskManager.ts</code>（1049行）统一管理任务生命周期</li>
+        <li>存储：<code>tasks.json</code> 通过 Tauri FS 持久化</li>
+        <li>创建：AI 提取（DeepSeek API）+ 智能解析 + 交互式三步创建</li>
+        <li>轮询：每 60 秒 HH:MM 匹配，支持 once/daily/weekly/workday/holiday 五种类型</li>
+        <li>管理：Inline Keyboard 按钮（暂停/恢复/删除）+ 自然语言删除</li>
+      </ul>
+      <br/>
+      <strong>Telegram 操作方式：</strong>
+      <div class="cmd-list">
+        <div class="cmd"><code>待办：明天下午三点交报告</code> → AI 自动提取时间，回复"确认"即记下</div>
+        <div class="cmd"><code>/remind 每天 12:00 按时吃饭</code> → 创建每日提醒</div>
+        <div class="cmd"><code>/push 每天 09:00 财经消息</code> → 创建定时推送</div>
+        <div class="cmd"><code>/list</code> → 查看任务清单（带 Inline Keyboard 管理按钮）</div>
+        <div class="cmd"><code>删除按时吃饭</code> → 自然语言模糊删除</div>
+        <div class="cmd"><code>/del 任务ID</code>  /  <code>/pause 任务ID</code>  /  <code>/resume 任务ID</code> → 文本指令</div>
+        <div class="cmd"><code>/remind</code> 或 <code>/push</code>（不带参数）→ 进入交互式创建向导</div>
+      </div>
+    </div>
   </div>
 
   <div class="phase p2">
@@ -1004,9 +1070,9 @@
   <div class="phase p2">
     <div class="phase-header">
       <span class="badge">方向三 · 中等偏难</span>
-      <span class="stat-row"><span>日常情报站</span><span class="total">自动秘书群，定时汇报</span></span>
+      <span class="stat-row"><span>日常情报站 · 1/4 项完成</span><span class="total">自动秘书群，定时汇报 — 骨架已完成 + 超预期扩展</span></span>
     </div>
-    <div class="progress-bar"><div class="progress-fill" style="width: 0%"></div></div>
+    <div class="progress-bar"><div class="progress-fill" style="width: 25%"></div></div>
     <ul class="task-list">
       <li class="task-item todo">
         <span class="check">✓</span>
@@ -1032,15 +1098,55 @@
           <div class="task-tags"><span class="tt tt-infra">Webhook</span><span class="tt tt-fe">通知</span></div>
         </div>
       </li>
-      <li class="task-item todo">
+      <li class="task-item done">
         <span class="check">✓</span>
         <div class="task-body">
-          <div class="task-title">定时推送编排</div>
-          <div class="task-desc">支持自定义推送时间、内容组合、优先级排序。</div>
-          <div class="task-tags"><span class="tt tt-infra">定时器</span><span class="tt tt-fe">配置</span></div>
+          <div class="task-title">定时推送编排 ✅</div>
+          <div class="task-desc">
+            支持自定义推送时间、内容组合、优先级排序。<br/>
+            <strong>超预期实现：</strong>扩展 provider 动态内容源，
+            GitHub Trending 热门项目 Top 5 + AI 资讯早报（雷锋网/机器之心/36氪 RSS 自动降级），
+            自然语言自动绑定内容源。
+          </div>
+          <div class="task-tags"><span class="tt tt-infra">定时器</span><span class="tt tt-fe">配置</span><span class="tt tt-ai">动态内容</span></div>
         </div>
       </li>
     </ul>
+    <div class="phase-note">
+      <strong>实现要点：</strong>
+      <ul>
+        <li>核心骨架：复用方向一的 <code>taskManager.ts</code> + <code>checkDueTasks()</code> 轮询引擎</li>
+        <li>动态内容：<code>dynamicContentService.ts</code> 实现 <code>fetchGitHubTrending()</code> + <code>fetchAiNews()</code></li>
+        <li>GitHub API：<code>api.github.com/search/repositories</code>，7天内最热项目 Top 5（免费，无需 Key）</li>
+        <li>AI 资讯：3 个 RSS 源自动降级切换，原生 XML 解析，无外部依赖</li>
+        <li>容错：请求缓存（5分钟）+ try/catch + 降级兜底文案 + 请求间隔防护</li>
+        <li>推送格式：每条末尾带 <code>—— Janet 的每日情报</code> 小尾巴</li>
+      </ul>
+      <br/>
+      <strong>操作方法：</strong>
+      <div class="cmd-list">
+        <div class="cmd"><code>推送 每天 09:00 github热门</code> → 创建 GitHub 每日早报（provider 自动识别）</div>
+        <div class="cmd"><code>推送 工作日 09:00 AI资讯</code> → 工作日推送 AI 资讯早报</div>
+        <div class="cmd"><code>推送 每天 15:00 代码趋势</code> → 同样识别为 github_trending</div>
+        <div class="cmd">发送 <code>/push</code> → 进入交互式创建 → 频率 → 时间 → 内容 → 输入"GitHub热门"或"AI资讯"自动绑定</div>
+        <div class="cmd">发送 <code>/list</code> → 查看动态内容任务（带 📰 / 🔥 标记）</div>
+        <div class="cmd"><strong>测试：</strong><code>npx tsx test_fetch.ts</code>（独立测试脚本，确认网络能拉到数据）</div>
+      </div>
+      <br/>
+      <strong>验证结果（2026-05-28）：</strong>
+      <ul>
+        <li>✅ GitHub Trending：<code>npx tsx test_fetch.ts</code> 验证通过，成功获取 Top 5 热门项目</li>
+        <li>⚠️ AI 资讯 RSS：三个源当前均不可用（雷锋网 404、机器之心解析为空、36氪 RSSHub 连接失败），需后续更新 RSS 源或接入其他资讯 API</li>
+        <li>降级机制正常工作：所有源失败时自动返回兜底文案，不会导致推送中断</li>
+      </ul>
+      <br/>
+      <strong>剩余待做（3项）：</strong>
+      <ul>
+        <li>天气数据接入：接入免费天气 API（如 wttr.in 或 Open-Meteo），daily 推送</li>
+        <li>股票/基金监控：接入金融数据接口，关注列表涨跌提醒</li>
+        <li>项目动态追踪：监控指定 GitHub/Gitee 仓库的 Release/Issue 更新</li>
+      </ul>
+    </div>
   </div>
 
   <div class="phase p3">
@@ -1145,7 +1251,7 @@
 <p class="footer-note">
   当前执行顺序建议：先完成"第一阶段里程碑"与"灵魂工程 P0"，再推进 Tool / Skill Runtime，最后再开 Workflow 与 Multi-Agent。
   <br>这份清单已按聊天记录中的最新共识补齐，不再只是一份功能模块待办表。
-  <br><strong>最后更新：2026-05-25</strong> - 已根据实际代码状态更新完成标记。
+  <br><strong>最后更新：2026-05-28</strong> - 已根据实际代码状态更新完成标记，方向三已完成验证。
 </p>
 
 </div>

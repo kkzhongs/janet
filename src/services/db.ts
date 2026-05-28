@@ -263,7 +263,7 @@ export interface ChatHistoryRecord {
 export async function addChatMessage(msg: ChatHistoryRecord) {
   const db = await getDb();
   await db.execute(
-    "INSERT INTO chat_history (id, conversation_id, role, content, timestamp) VALUES ($1, $2, $3, $4, $5)",
+    "INSERT OR IGNORE INTO chat_history (id, conversation_id, role, content, timestamp) VALUES ($1, $2, $3, $4, $5)",
     [msg.id, msg.conversation_id, msg.role, msg.content, msg.timestamp]
   );
 }

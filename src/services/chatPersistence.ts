@@ -82,9 +82,31 @@ export async function loadAllConversations(): Promise<StoredConversation[]> {
       const tx = db.transaction(STORE_NAME, "readonly");
       const store = tx.objectStore(STORE_NAME);
       const request = store.getAll();
-      request.onsuccess = () => {
+      request.onsuccess = async () => {
         const results = request.result as StoredConversation[];
         results.sort((a, b) => b.updatedAt - a.updatedAt);
+
+        let needsCleanup = false;
+        for (const conv of results) {
+          if (!conv.messages || conv.messages.length === 0) continue;
+          const seenIds = new Set<string>();
+          const deduped = conv.messages.filter(m => {
+            if (seenIds.has(m.id)) {
+              needsCleanup = true;
+              return false;
+            }
+            seenIds.add(m.id);
+            return true;
+          });
+          if (needsCleanup && deduped.length !== conv.messages.length) {
+            conv.messages = deduped;
+            await saveConversation(conv);
+          }
+        }
+        if (needsCleanup) {
+          console.log("[ChatDB] 已清理重复消息");
+        }
+
         resolve(results);
       };
       request.onerror = () => reject(request.error);

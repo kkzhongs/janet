@@ -17,6 +17,17 @@ import {
   hidePetWindow,
   focusMainWindow,
 } from "@/services/petBridge";
+import { useWeatherStore } from "@/stores/weatherStore";
+
+const WEATHER_OUTFIT_MAP: Record<string, Outfit> = {
+  summer: "bikini",
+  summer_hot: "bikini",
+  mild: "casual",
+  rainy: "casual",
+  cloudy: "casual",
+  winter: "default",
+  default: "default",
+};
 
 const AUTONOMOUS_LINES = [
   "老板，我在这里。",
@@ -48,6 +59,7 @@ export default function PetApp({ hooks }: PetAppProps) {
   const [outfit, setOutfit] = useState<Outfit>("default");
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [dragging, setDragging] = useState(false);
+  const weatherOutfitKey = useWeatherStore((s) => s.getOutfitKey());
 
   // ---- 模块一状态 ----
   const [hearts, setHearts] = useState<{ x: number; y: number; spawn: boolean }>({ x: 0, y: 0, spawn: false });
@@ -116,6 +128,15 @@ export default function PetApp({ hooks }: PetAppProps) {
   useEffect(() => {
     hooks?.onReady?.(buildSnapshot());
   }, [buildSnapshot, hooks]);
+
+  useEffect(() => {
+    const targetOutfit = WEATHER_OUTFIT_MAP[weatherOutfitKey] || "default";
+    if (targetOutfit !== outfit) {
+      setOutfit(targetOutfit);
+      const label = OUTFIT_LABELS[targetOutfit] || targetOutfit;
+      showBubble(`天气变了，换了${label}~`, 2400);
+    }
+  }, [weatherOutfitKey]);
 
   useEffect(() => {
     hooks?.onMoodChange?.(buildSnapshot());
