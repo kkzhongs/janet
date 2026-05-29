@@ -6,10 +6,13 @@ import MomentsPage from "./pages/MomentsPage";
 import DiaryPage from "./pages/DiaryPage";
 import MemoryPage from "./pages/MemoryPage";
 import SkillsPage from "./pages/SkillsPage";
+import ScheduledTasksPage from "./pages/ScheduledTasksPage";
+import SchedulePage from "./pages/SchedulePage";
 import SettingsPage from "./pages/SettingsPage";
 import { executeCatchUp } from "./engine/dayScriptEngine";
 import { startTelegramPolling, stopTelegramPolling } from "./services/telegramBridge";
 import { startTaskTimer, stopTaskTimer } from "./services/taskManager";
+import { startScheduleTimer, stopScheduleTimer } from "./services/scheduleManager";
 import {
   generateDiaryForDate,
   generateMissingDiaries,
@@ -48,6 +51,8 @@ function MainShell() {
         <Route path="/diary" element={<DiaryPage />} />
         <Route path="/memory" element={<MemoryPage />} />
         <Route path="/skills" element={<SkillsPage />} />
+        <Route path="/skills/tasks" element={<ScheduledTasksPage />} />
+        <Route path="/skills/schedule" element={<SchedulePage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Routes>
     </Layout>
@@ -90,6 +95,7 @@ function App() {
 
     // 启动定时任务轮询（独立于 Telegram）
     startTaskTimer();
+    startScheduleTimer();
 
     if (useSettingsStore.getState().telegramBotEnabled) {
       startTelegramPolling();
@@ -134,6 +140,7 @@ function App() {
       unsubscribeSettings();
       stopTelegramPolling();
       stopTaskTimer();
+      stopScheduleTimer();
     };
   }, []);
 

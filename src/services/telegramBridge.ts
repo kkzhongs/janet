@@ -30,6 +30,24 @@ import {
   setPendingConfirm,
   InlineKeyboardRow,
 } from "./taskManager";
+import {
+  detectScheduleIntent,
+  extractScheduleFromChat,
+  getPendingScheduleConfirm,
+  clearPendingScheduleConfirm,
+  isScheduleConfirmation,
+  isScheduleCancellation,
+  confirmAndSaveSchedule,
+  isScheduleListCommand,
+  buildScheduleListReply,
+  isScheduleDeleteCommand,
+  fuzzyDeleteSchedule,
+  getPendingDeleteScheduleChoices,
+  deleteScheduleByIndex,
+  clearPendingDeleteScheduleChoices,
+  startScheduleTimer,
+  stopScheduleTimer,
+} from "./scheduleManager";
 
 let pollingInterval: number | null = null;
 let lastUpdateId = 0;
@@ -52,6 +70,7 @@ export async function startTelegramPolling() {
   }
 
   await startTaskTimer(sendTelegramMessage);
+  await startScheduleTimer(sendTelegramMessage);
 }
 
 export function stopTelegramPolling() {
@@ -61,6 +80,7 @@ export function stopTelegramPolling() {
     console.log("[TelegramBridge] Stopped polling.");
   }
   stopTaskTimer();
+  stopScheduleTimer();
 }
 
 export async function testTelegramConnection(token: string, proxyUrl?: string) {
@@ -172,13 +192,57 @@ async function pollTelegram() {
 
 async function handleIncomingMessage(chatId: string, token: string, text: string) {
   try {
-    // ---- 处理模糊删除的多选序号 ----
+    // ---- 处理日程模糊删除的多选序号 ----
+    const deleteScheduleChoices = getPendingDeleteScheduleChoices();
+    if (deleteScheduleChoices && /^[1-5]$/.test(text.trim())) {
+      const idx = parseInt(text.trim()) - 1;
+      const reply = await deleteScheduleByIndex(idx);
+      clearPendingDeleteScheduleChoices();
+      await sendTelegramMessage(chatId, token, reply);
+      return;
+    }
+
+    // ---- 处理模糊删除任务的多选序号 ----
     const deleteChoices = getPendingDeleteChoices();
     if (deleteChoices && /^[1-5]$/.test(text.trim())) {
       const idx = parseInt(text.trim()) - 1;
       const reply = await deleteTaskByIndex(idx);
       clearPendingDeleteChoices();
       await sendTelegramMessage(chatId, token, reply);
+      return;
+    }
+
+    // ---- 处理待确认日程流程 ----
+    const pendingSchedule = getPendingScheduleConfirm();
+    if (pendingSchedule) {
+      if (isScheduleConfirmation(text)) {
+        console.log("[TelegramBridge] 用户确认日程");
+        const reply = await confirmAndSaveSchedule(pendingSchedule.schedule);
+        await sendTelegramMessage(chatId, token, reply);
+        return;
+      }
+
+      if (isScheduleCancellation(text)) {
+        console.log("[TelegramBridge] 用户取消日程");
+        clearPendingScheduleConfirm();
+        await sendTelegramMessage(chatId, token, "好的，日程不记了~");
+        return;
+      }
+
+      console.log("[TelegramBridge] 用户修改日程内容，重新提取");
+      clearPendingScheduleConfirm();
+      const { isSchedule, cleanContent } = detectScheduleIntent(text);
+      if (isSchedule && cleanContent) {
+        const { janetReply, scheduleItem } = await extractScheduleFromChat(cleanContent);
+        await sendTelegramMessage(chatId, token, scheduleItem ? janetReply : janetReply);
+      } else {
+        const { janetReply, scheduleItem } = await extractScheduleFromChat(text);
+        if (scheduleItem) {
+          await sendTelegramMessage(chatId, token, janetReply);
+        } else {
+          await sendTelegramMessage(chatId, token, '老板，你再说一遍要记什么日程？比如\u201C帮我记一下，6月1日提醒我带伞\u201D~');
+        }
+      }
       return;
     }
 
@@ -254,6 +318,23 @@ async function handleIncomingMessage(chatId: string, token: string, text: string
       return;
     }
 
+    // ---- 日程列表查看 ----
+    if (isScheduleListCommand(text)) {
+      console.log("[TelegramBridge] 用户请求查看日程列表");
+      const listText = await buildScheduleListReply();
+      await sendTelegramMessage(chatId, token, listText);
+      return;
+    }
+
+    // ---- 自然语言删除日程 ----
+    const scheduleDeleteKeyword = isScheduleDeleteCommand(text);
+    if (scheduleDeleteKeyword) {
+      console.log("[TelegramBridge] 自然语言删除日程:", scheduleDeleteKeyword);
+      const reply = await fuzzyDeleteSchedule(scheduleDeleteKeyword);
+      await sendTelegramMessage(chatId, token, reply);
+      return;
+    }
+
     // ---- 检测任务前缀 ----
     const { mode, cleanContent } = detectTaskPrefix(text);
 
@@ -290,6 +371,17 @@ async function handleIncomingMessage(chatId: string, token: string, text: string
         const actionLabel = mode === "remind" ? "提醒" : "推送";
         await sendTelegramMessage(chatId, token,
           `收到！我会${typeLabelText} ${parsed.time} ${actionLabel}你\u201C${parsed.title}\u201D。回复\u201C确认\u201D就正式记下。`);
+        return;
+      }
+    }
+
+    // ---- 检测日程意图 ----
+    const scheduleIntent = detectScheduleIntent(text);
+    if (scheduleIntent.isSchedule) {
+      console.log("[TelegramBridge] 日程意图检测:", scheduleIntent.cleanContent);
+      const { janetReply, scheduleItem } = await extractScheduleFromChat(scheduleIntent.cleanContent);
+      if (scheduleItem) {
+        await sendTelegramMessage(chatId, token, janetReply);
         return;
       }
     }

@@ -1,8 +1,17 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿import { create } from "zustand";
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import { create } from "zustand";
 import { Message, ChatMessage } from "@/services/api/types";
 import { AIAPIClient } from "@/services/api/client";
 import { useSettingsStore } from "./settingsStore";
 import { usePersonaStore } from "./personaStore";
+import {
+  detectScheduleIntent,
+  extractScheduleFromChat,
+  getPendingScheduleConfirm,
+  isScheduleConfirmation,
+  isScheduleCancellation,
+  confirmAndSaveSchedule,
+  clearPendingScheduleConfirm,
+} from "@/services/scheduleManager";
 import { generateImage } from "@/services/imageGenService";
 import { summarizeHistory, generateConversationSummary } from "@/services/promptBuilder";
 import { REPLY_RULES, INTIMACY_RULES, AFTERGLOW_RULES } from "@/config/replyRules";
@@ -643,6 +652,87 @@ export const useChatStore = create<ChatState>()(
           }).catch(console.error);
 
           return { text: recoveryMsg.content };
+        }
+
+        // ====== 日程意图检测 ======
+        const pendingSchedule = getPendingScheduleConfirm();
+        if (pendingSchedule) {
+          const scheduleUserMsg: Message = {
+            id: Date.now().toString(),
+            role: "user",
+            content,
+            imageUrl,
+            timestamp: Date.now(),
+          };
+
+          if (isScheduleConfirmation(content)) {
+            const reply = await confirmAndSaveSchedule(pendingSchedule.schedule);
+            const scheduleMsg: Message = {
+              id: `schedule-confirm-${Date.now()}`,
+              role: "assistant",
+              content: reply,
+              timestamp: Date.now(),
+            };
+            autoSaveSet((state) => ({
+              conversations: state.conversations.map((c) =>
+                c.id === conversation!.id
+                  ? { ...c, messages: [...c.messages, scheduleUserMsg, scheduleMsg], updatedAt: Date.now() }
+                  : c
+              ),
+              isLoading: false,
+              streamingContent: "",
+            }));
+            return { text: scheduleMsg.content };
+          }
+
+          if (isScheduleCancellation(content)) {
+            clearPendingScheduleConfirm();
+            const cancelMsg: Message = {
+              id: `schedule-cancel-${Date.now()}`,
+              role: "assistant",
+              content: "好的，日程不记了~",
+              timestamp: Date.now(),
+            };
+            autoSaveSet((state) => ({
+              conversations: state.conversations.map((c) =>
+                c.id === conversation!.id
+                  ? { ...c, messages: [...c.messages, scheduleUserMsg, cancelMsg], updatedAt: Date.now() }
+                  : c
+              ),
+              isLoading: false,
+              streamingContent: "",
+            }));
+            return { text: cancelMsg.content };
+          }
+        }
+
+        const scheduleIntent = detectScheduleIntent(content);
+        if (scheduleIntent.isSchedule) {
+          const scheduleUserMsg: Message = {
+            id: Date.now().toString(),
+            role: "user",
+            content,
+            imageUrl,
+            timestamp: Date.now(),
+          };
+
+          const { janetReply } = await extractScheduleFromChat(scheduleIntent.cleanContent);
+          const scheduleMsg: Message = {
+            id: `schedule-${Date.now()}`,
+            role: "assistant",
+            content: janetReply,
+            timestamp: Date.now(),
+          };
+          autoSaveSet((state) => ({
+            conversations: state.conversations.map((c) =>
+              c.id === conversation!.id
+                ? { ...c, messages: [...c.messages, scheduleUserMsg, scheduleMsg], updatedAt: Date.now() }
+                : c
+            ),
+            isLoading: false,
+            streamingContent: "",
+          }));
+          return { text: janetReply };
         }
 
         const settings = useSettingsStore.getState();
