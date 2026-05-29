@@ -5,6 +5,7 @@
 
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import { getLocalWeather, getShanghaiWeather, isRainy, isSnowy, isHot, isCold } from "./weatherService";
+import type { ContentFormat } from "./taskManager";
 
 const JANET_SIGNATURE = "\n\n—— Janet 的每日情报";
 
@@ -37,15 +38,14 @@ function formatStarCount(count: number): string {
   return count.toString();
 }
 
-const GITHUB_API_CACHE: { data: string | null; timestamp: number } = {
-  data: null,
-  timestamp: 0,
-};
+const GITHUB_API_CACHE: Record<string, { data: string; timestamp: number }> = {};
 
-export async function fetchGitHubTrending(): Promise<string> {
+export async function fetchGitHubTrending(format: ContentFormat = "detailed"): Promise<string> {
+  const cacheKey = `github_${format}`;
   const now = Date.now();
-  if (GITHUB_API_CACHE.data && now - GITHUB_API_CACHE.timestamp < 300000) {
-    return GITHUB_API_CACHE.data;
+  const cached = GITHUB_API_CACHE[cacheKey];
+  if (cached && now - cached.timestamp < 300000) {
+    return cached.data;
   }
 
   try {
@@ -64,50 +64,65 @@ export async function fetchGitHubTrending(): Promise<string> {
 
     if (!response.ok) {
       console.warn(`[DynamicContent] GitHub API 返回 ${response.status}`);
-      return fallbackGitHub();
+      return fallbackGitHub(format);
     }
 
     const json = await response.json();
     const items: GitHubRepo[] = json.items;
 
     if (!items || items.length === 0) {
-      return fallbackGitHub();
+      return fallbackGitHub(format);
     }
 
     const top5 = items.slice(0, 5);
-    const lines: string[] = ["🔥 **GitHub 今日热门 Top 5**", ""];
+    let result: string;
 
-    const icons = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"];
+    if (format === "compact") {
+      const lines: string[] = ["🔥 **GitHub 热门 Top 5**", ""];
+      for (const repo of top5) {
+        const stars = formatStarCount(repo.stargazers_count);
+        const desc = repo.description
+          ? repo.description.length > 40
+            ? repo.description.slice(0, 40) + "..."
+            : repo.description
+          : "暂无简介";
+        lines.push(`【${repo.full_name}】【${desc}】【⭐${stars}】【${repo.html_url}】`);
+      }
+      result = lines.join("\n") + JANET_SIGNATURE;
+    } else {
+      const lines: string[] = ["🔥 **GitHub 今日热门 Top 5**", ""];
+      const icons = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"];
+      for (let i = 0; i < top5.length; i++) {
+        const repo = top5[i];
+        const stars = formatStarCount(repo.stargazers_count);
+        const lang = repo.language ? ` ｜ ${repo.language}` : "";
+        const desc = repo.description
+          ? repo.description.length > 80
+            ? repo.description.slice(0, 80) + "..."
+            : repo.description
+          : "暂无描述";
 
-    for (let i = 0; i < top5.length; i++) {
-      const repo = top5[i];
-      const stars = formatStarCount(repo.stargazers_count);
-      const lang = repo.language ? ` ｜ ${repo.language}` : "";
-      const desc = repo.description
-        ? repo.description.length > 60
-          ? repo.description.slice(0, 60) + "..."
-          : repo.description
-        : "暂无简介";
-
-      lines.push(
-        `${icons[i]} **${repo.full_name}**`,
-        `⭐ ${stars}${lang}`,
-        `简介：${desc}`,
-        `链接：${repo.html_url}`,
-        ""
-      );
+        lines.push(
+          `${icons[i]} **${repo.full_name}**`,
+          ``,
+          `⭐ 星标数：${stars}${lang}`,
+          `💬 简介：${desc}`,
+          `🔗 链接：${repo.html_url}`,
+          ``
+        );
+      }
+      result = lines.join("\n") + JANET_SIGNATURE;
     }
 
-    GITHUB_API_CACHE.data = lines.join("\n") + JANET_SIGNATURE;
-    GITHUB_API_CACHE.timestamp = now;
-    return GITHUB_API_CACHE.data;
+    GITHUB_API_CACHE[cacheKey] = { data: result, timestamp: now };
+    return result;
   } catch (error) {
     console.error("[DynamicContent] GitHub API 请求异常:", error);
-    return fallbackGitHub();
+    return fallbackGitHub(format);
   }
 }
 
-function fallbackGitHub(): string {
+function fallbackGitHub(_format: ContentFormat = "detailed"): string {
   return "抱歉，GitHub 数据暂时拉不到，稍后再试～" + JANET_SIGNATURE;
 }
 
@@ -142,21 +157,19 @@ function parseRssXml(xml: string): RssItem[] {
   return items;
 }
 
-const RSS_CACHE: { data: string | null; timestamp: number } = {
-  data: null,
-  timestamp: 0,
-};
+const RSS_CACHE: Record<string, { data: string; timestamp: number }> = {};
 
 const RSS_SOURCES = [
-  "https://www.leiphone.com/rss",
-  "https://www.jiqizhixin.com/rss",
-  "https://rsshub.app/36kr/motif/ai",
+  "https://www.qbitai.com/feed",
+  "https://www.tmtpost.com/feed",
 ];
 
-export async function fetchAiNews(): Promise<string> {
+export async function fetchAiNews(format: ContentFormat = "detailed"): Promise<string> {
+  const cacheKey = `rss_${format}`;
   const now = Date.now();
-  if (RSS_CACHE.data && now - RSS_CACHE.timestamp < 300000) {
-    return RSS_CACHE.data;
+  const cached = RSS_CACHE[cacheKey];
+  if (cached && now - cached.timestamp < 300000) {
+    return cached.data;
   }
 
   let lastError: string | null = null;
@@ -187,19 +200,28 @@ export async function fetchAiNews(): Promise<string> {
       }
 
       const top5 = items.slice(0, 5);
-      const lines: string[] = ["📰 **AI 早报**", ""];
+      let result: string;
 
-      const icons = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"];
-
-      for (let i = 0; i < top5.length; i++) {
-        const item = top5[i];
-        const title = item.title.length > 50 ? item.title.slice(0, 50) + "..." : item.title;
-        lines.push(`${icons[i]} 标题：${title}`, `链接：${item.link}`, "");
+      if (format === "compact") {
+        const lines: string[] = ["📰 **AI 早报**", ""];
+        for (const item of top5) {
+          const title = item.title.length > 40 ? item.title.slice(0, 40) + "..." : item.title;
+          lines.push(`【${title}】【${item.link}】`);
+        }
+        result = lines.join("\n") + JANET_SIGNATURE;
+      } else {
+        const lines: string[] = ["📰 **AI 早报**", ""];
+        const icons = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"];
+        for (let i = 0; i < top5.length; i++) {
+          const item = top5[i];
+          const title = item.title.length > 50 ? item.title.slice(0, 50) + "..." : item.title;
+          lines.push(`${icons[i]} 标题：${title}`, `链接：${item.link}`, "");
+        }
+        result = lines.join("\n") + JANET_SIGNATURE;
       }
 
-      RSS_CACHE.data = lines.join("\n") + JANET_SIGNATURE;
-      RSS_CACHE.timestamp = now;
-      return RSS_CACHE.data;
+      RSS_CACHE[cacheKey] = { data: result, timestamp: now };
+      return result;
     } catch (error) {
       console.warn(`[DynamicContent] RSS ${source} 请求异常:`, error);
       lastError = String(error);
@@ -208,12 +230,12 @@ export async function fetchAiNews(): Promise<string> {
   }
 
   console.error("[DynamicContent] 所有 RSS 源均失败:", lastError);
-  RSS_CACHE.data = fallbackAiNews();
-  RSS_CACHE.timestamp = now;
-  return RSS_CACHE.data!;
+  const fallback = fallbackAiNews(format);
+  RSS_CACHE[cacheKey] = { data: fallback, timestamp: now };
+  return fallback;
 }
 
-function fallbackAiNews(): string {
+function fallbackAiNews(_format: ContentFormat = "detailed"): string {
   return "资讯源暂时不可用，稍后再试～" + JANET_SIGNATURE;
 }
 
@@ -266,12 +288,15 @@ async function fetchWeatherReport(): Promise<string> {
 
 export type ContentProvider = "github_trending" | "ai_news" | "weather";
 
-export async function fetchDynamicContent(provider: ContentProvider): Promise<string> {
+export async function fetchDynamicContent(
+  provider: ContentProvider,
+  format: ContentFormat = "detailed"
+): Promise<string> {
   switch (provider) {
     case "github_trending":
-      return fetchGitHubTrending();
+      return fetchGitHubTrending(format);
     case "ai_news":
-      return fetchAiNews();
+      return fetchAiNews(format);
     case "weather":
       return fetchWeatherReport();
     default:

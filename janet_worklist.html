@@ -1069,32 +1069,32 @@
 
   <div class="phase p2">
     <div class="phase-header">
-      <span class="badge">方向三 · 中等偏难</span>
-      <span class="stat-row"><span>日常情报站 · 1/4 项完成</span><span class="total">自动秘书群，定时汇报 — 骨架已完成 + 超预期扩展</span></span>
+      <span class="badge">方向三 · 中等偏难 ✅</span>
+      <span class="stat-row"><span>日常情报站 · 2/4 项完成</span><span class="total">自动秘书群，定时汇报 — 已完成核心功能</span></span>
     </div>
-    <div class="progress-bar"><div class="progress-fill" style="width: 25%"></div></div>
+    <div class="progress-bar"><div class="progress-fill" style="width: 50%"></div></div>
     <ul class="task-list">
-      <li class="task-item todo">
+      <li class="task-item done">
         <span class="check">✓</span>
         <div class="task-body">
-          <div class="task-title">天气数据接入</div>
-          <div class="task-desc">接入天气 API，每日推送当地天气、温度、降雨提醒。</div>
-          <div class="task-tags"><span class="tt tt-infra">API</span><span class="tt tt-fe">推送</span></div>
+          <div class="task-title">天气数据接入 ✅</div>
+          <div class="task-desc">已完成：IP 定位（ip-api.com 三重降级）+ Open-Meteo 天气 API + 右上角天气组件 + 问候层 + 穿搭层 + 活动层 + 跨城市关心。</div>
+          <div class="task-tags"><span class="tt tt-infra">API</span><span class="tt tt-fe">推送</span><span class="tt tt-ai">人格</span></div>
         </div>
       </li>
       <li class="task-item todo">
         <span class="check">✓</span>
         <div class="task-body">
-          <div class="task-title">股票/基金监控</div>
-          <div class="task-desc">接入金融数据接口，关注列表涨跌、异常波动提醒。</div>
+          <div class="task-title">股票/基金监控 ⏸️ 暂缓</div>
+          <div class="task-desc">接入金融数据接口，关注列表涨跌、异常波动提醒。暂缓，后续按需开启。</div>
           <div class="task-tags"><span class="tt tt-infra">API</span><span class="tt tt-fe">监控</span></div>
         </div>
       </li>
       <li class="task-item todo">
         <span class="check">✓</span>
         <div class="task-body">
-          <div class="task-title">项目动态追踪</div>
-          <div class="task-desc">监控 Janet 项目 GitHub/Gitee 更新、Issue、Release 动态。</div>
+          <div class="task-title">项目动态追踪 ⏸️ 暂缓</div>
+          <div class="task-desc">监控 Janet 项目 GitHub/Gitee 更新、Issue、Release 动态。暂缓，后续按需开启。</div>
           <div class="task-tags"><span class="tt tt-infra">Webhook</span><span class="tt tt-fe">通知</span></div>
         </div>
       </li>
@@ -1140,11 +1140,22 @@
         <li>降级机制正常工作：所有源失败时自动返回兜底文案，不会导致推送中断</li>
       </ul>
       <br/>
-      <strong>剩余待做（3项）：</strong>
+      <strong>剩余待做（2项，暂缓）：</strong>
       <ul>
-        <li>天气数据接入：接入免费天气 API（如 wttr.in 或 Open-Meteo），daily 推送</li>
-        <li>股票/基金监控：接入金融数据接口，关注列表涨跌提醒</li>
-        <li>项目动态追踪：监控指定 GitHub/Gitee 仓库的 Release/Issue 更新</li>
+        <li>股票/基金监控：接入金融数据接口，关注列表涨跌提醒（暂缓）</li>
+        <li>项目动态追踪：监控指定 GitHub/Gitee 仓库的 Release/Issue 更新（暂缓）</li>
+      </ul>
+      <br/>
+      <strong>天气系统实现要点（2026-05-28 已完成）：</strong>
+      <ul>
+        <li>IP 定位：<code>weatherService.ts</code> 实现三重降级（ip-api.com → ipapi.co → ipwho.is），国内首选 ip-api.com</li>
+        <li>天气数据：Open-Meteo API（免费免 Key），获取温度/湿度/风速/天气代码</li>
+        <li>右上角天气组件：ChatPage 顶部显示 <code>☀️ 晴 武汉 31°C</code>，30 分钟自动刷新</li>
+        <li>问候层：根据天气+时间段，Janet 主动说贴心话（70% 概率触发）</li>
+        <li>穿搭层：根据上海天气自动切换 Janet 形象（summer/winter/rainy/cloudy 等）</li>
+        <li>活动层：根据上海天气变化 Janet 状态文字（外出/在家/咖啡厅等）</li>
+        <li>跨城市关心：对比上海和老板所在城市天气，偶尔主动关心</li>
+        <li>降级方案：<code>safeFetch</code> 自动从 tauriFetch 降级到原生 fetch，API 失败显示缓存数据</li>
       </ul>
     </div>
   </div>

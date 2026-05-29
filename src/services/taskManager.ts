@@ -16,13 +16,16 @@ import { fetchDynamicContent, type ContentProvider } from "@/services/dynamicCon
 
 export type TaskType = "once" | "daily" | "weekly" | "workday" | "holiday";
 
+export type ContentFormat = "detailed" | "compact";
+
 export interface TaskItem {
   id: string;
   title: string;
   type: TaskType;
   time: string;            // once: "YYYY-MM-DD HH:MM"  循环: "HH:MM"
   content: string;          // 提醒时发送给用户的内容（provider 存在时作为兜底文案）
-  provider?: ContentProvider; // 动态内容源：github_trending / ai_news
+  provider?: ContentProvider; // 动态内容源：github_trending / ai_news / weather
+  format?: ContentFormat;   // 推送格式：detailed（详细）/ compact（紧凑）
   source: "user" | "preset"; // 用户自定 / 系统预设
   enabled: boolean;
   done: boolean;            // 仅 once 类型使用
@@ -638,8 +641,16 @@ export async function loadTasks(): Promise<TaskItem[]> {
     const content = await readTextFile(filePath);
     const raw: Record<string, unknown>[] = JSON.parse(content);
     const tasks = raw.map((item) => migrateTask(item));
-    console.log(`[TaskManager] 已加载 ${tasks.length} 个任务`);
-    return tasks;
+
+    // 自动清理已完成的一次性任务
+    const cleaned = tasks.filter((t) => !(t.type === "once" && t.done));
+    if (cleaned.length < tasks.length) {
+      await saveTasksRaw(cleaned);
+      console.log(`[TaskManager] 已加载 ${cleaned.length} 个任务（清理了 ${tasks.length - cleaned.length} 个已完成的一次性任务）`);
+    } else {
+      console.log(`[TaskManager] 已加载 ${tasks.length} 个任务`);
+    }
+    return cleaned;
   } catch (error) {
     console.error("[TaskManager] 读取 tasks.json 失败:", error);
     return [];
@@ -1005,7 +1016,7 @@ export async function deleteTaskByIndex(index: number): Promise<string> {
 let taskTimerInterval: number | null = null;
 
 export async function startTaskTimer(
-  sendReminder: (chatId: string, token: string, text: string) => Promise<void>
+  sendReminder?: (chatId: string, token: string, text: string) => Promise<void>
 ): Promise<void> {
   if (taskTimerInterval) return;
 
@@ -1024,11 +1035,28 @@ export function stopTaskTimer(): void {
   }
 }
 
+async function sendInAppReminder(title: string, content: string): Promise<void> {
+  try {
+    const { useChatStore } = await import("@/stores/chatStore");
+    const { ensureConversation, appendMessageToConversation } = useChatStore.getState();
+    const conversationId = ensureConversation("定时任务", false);
+    appendMessageToConversation(conversationId, {
+      id: `task_reminder_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      role: "assistant",
+      content: `⏰ **${title}**\n\n${content}`,
+      timestamp: Date.now(),
+    });
+    console.log(`[TaskManager] 程序内提醒已发送: "${title}"`);
+  } catch (e) {
+    console.error("[TaskManager] 发送程序内提醒失败:", e);
+  }
+}
+
 async function checkDueTasks(
-  sendReminder: (chatId: string, token: string, text: string) => Promise<void>
+  sendReminder?: (chatId: string, token: string, text: string) => Promise<void>
 ): Promise<void> {
   const settings = useSettingsStore.getState();
-  if (!settings.telegramBotEnabled || !settings.telegramBotToken || !settings.telegramChatId) return;
+  const telegramConfigured = settings.telegramBotEnabled && settings.telegramBotToken && settings.telegramChatId;
 
   const tasks = await loadTasks();
   if (tasks.length === 0) return;
@@ -1040,17 +1068,34 @@ async function checkDueTasks(
   const nowFull = `${nowDate} ${nowHHMM}`;
 
   let hasChanges = false;
+  const inAppReminders: { title: string; content: string }[] = [];
 
   for (const task of tasks) {
     if (!task.enabled) continue;
 
     if (task.type === "once") {
-      // 一次性：比较完整日期时间
+      // 一次性：比较完整日期时间（任务时间只精确到分钟）
       if (task.done) continue;
       if (task.time > nowFull) continue;
 
-      console.log(`[TaskManager] 发送一次性提醒: "${task.title}"`);
-      await sendReminder(settings.telegramChatId, settings.telegramBotToken, task.content);
+      console.log(`[TaskManager] 触发一次性提醒: "${task.title}"`);
+
+      // 根据 provider 获取动态内容
+      let text: string;
+      if (task.provider) {
+        console.log(`[TaskManager] 获取动态内容: provider=${task.provider}, task="${task.title}"`);
+        text = await fetchDynamicContent(task.provider, task.format);
+      } else {
+        text = task.content;
+      }
+
+      // Telegram 推送
+      if (sendReminder && telegramConfigured) {
+        await sendReminder(settings.telegramChatId, settings.telegramBotToken, text);
+      }
+
+      // 程序内推送
+      inAppReminders.push({ title: task.title, content: text });
 
       task.done = true;
       hasChanges = true;
@@ -1069,13 +1114,20 @@ async function checkDueTasks(
       let text: string;
       if (task.provider) {
         console.log(`[TaskManager] 获取动态内容: provider=${task.provider}, task="${task.title}"`);
-        text = await fetchDynamicContent(task.provider);
+        text = await fetchDynamicContent(task.provider, task.format);
       } else {
         text = task.content;
       }
 
-      console.log(`[TaskManager] 发送循环提醒: "${task.title}" (${task.type} ${task.time})`);
-      await sendReminder(settings.telegramChatId, settings.telegramBotToken, text);
+      console.log(`[TaskManager] 触发循环提醒: "${task.title}" (${task.type} ${task.time})`);
+
+      // Telegram 推送
+      if (sendReminder && telegramConfigured) {
+        await sendReminder(settings.telegramChatId, settings.telegramBotToken, text);
+      }
+
+      // 程序内推送
+      inAppReminders.push({ title: task.title, content: text });
 
       task.last_triggered = nowDate;
       hasChanges = true;
@@ -1085,5 +1137,10 @@ async function checkDueTasks(
   if (hasChanges) {
     await saveTasksRaw(tasks);
     console.log("[TaskManager] 已更新触发状态");
+
+    // 发送程序内提醒
+    for (const reminder of inAppReminders) {
+      await sendInAppReminder(reminder.title, reminder.content);
+    }
   }
 }

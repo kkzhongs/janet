@@ -5,8 +5,6 @@ import {
   BookText,
   Brain,
   Puzzle,
-  GitBranch,
-  Grid3X3,
   Settings,
   Sparkles,
   Cat,
@@ -20,8 +18,6 @@ const navItems = [
   { path: "/diary", icon: BookText, label: "日记" },
   { path: "/memory", icon: Brain, label: "记忆" },
   { path: "/skills", icon: Puzzle, label: "技能" },
-  { path: "/workflows", icon: GitBranch, label: "工作流" },
-  { path: "/apps", icon: Grid3X3, label: "应用" },
   { path: "/settings", icon: Settings, label: "设置" },
 ];
 

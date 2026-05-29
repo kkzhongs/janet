@@ -43,7 +43,9 @@
         { "url": "https://ipwho.is/**" },
         { "url": "http://ip-api.com/**" },
         { "url": "https://api.open-meteo.com/**" },
-        { "url": "https://api.github.com/**" }
+        { "url": "https://api.github.com/**" },
+        { "url": "https://www.qbitai.com/**" },
+        { "url": "https://www.tmtpost.com/**" }
       ]
     },
     "fs:default",
@@ -57,6 +59,14 @@
     },
     {
       "identifier": "fs:allow-write-file",
+      "allow": [{ "path": "$APPDATA/**" }]
+    },
+    {
+      "identifier": "fs:allow-write-text-file",
+      "allow": [{ "path": "$APPDATA/**" }]
+    },
+    {
+      "identifier": "fs:allow-read-text-file",
       "allow": [{ "path": "$APPDATA/**" }]
     },
     {
