@@ -110,7 +110,16 @@ export async function runPendingAgentTask(taskId: string): Promise<AgentTaskRunO
 
 export function formatAgentTaskRun(outcome: AgentTaskRunOutcome): string {
   if (outcome.kind === "succeeded") {
-    return `\n\n已完成 ${outcome.completedSteps.length} 个只读步骤。`;
+    const results = outcome.completedSteps
+      .map((step) => {
+        const content = (step.result as { content?: unknown } | undefined)?.content;
+        return typeof content === "string" && content.trim()
+          ? `\n\n${step.title}：\n${content.slice(0, 10_000)}`
+          : "";
+      })
+      .filter(Boolean)
+      .join("");
+    return `\n\n已完成 ${outcome.completedSteps.length} 个只读步骤。${results}`;
   }
   if (outcome.kind === "waiting_confirmation") {
     return `\n\n已完成前置只读步骤。下一步“${outcome.step.title}”需要你的确认，当前未执行。`;

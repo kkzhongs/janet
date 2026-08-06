@@ -14,7 +14,7 @@ vi.mock("./service", () => ({
 vi.mock("@/runtime/tool", () => ({ executeRuntimeTool: mocks.executeRuntimeTool }));
 vi.mock("@/runtime/tool/registry", () => ({ getRuntimeTool: mocks.getRuntimeTool }));
 
-import { runPendingAgentTask } from "./executor";
+import { formatAgentTaskRun, runPendingAgentTask } from "./executor";
 
 const readTool = { definition: { function: { name: "list_dir" } }, risk: "read", confirmation: undefined, exposures: ["chat"], describe: () => "List directory" };
 const writeTool = { definition: { function: { name: "write_file" } }, risk: "write", confirmation: undefined, exposures: ["chat"], describe: () => "Write file" };
@@ -46,5 +46,13 @@ describe("Agent task executor", () => {
     expect(mocks.executeRuntimeTool).toHaveBeenCalledWith("list_dir", { path: "." }, expect.objectContaining({ taskId: "task-1", traceId: "trace-1" }), expect.any(String));
     expect(mocks.executeRuntimeTool).toHaveBeenCalledTimes(1);
     expect(mocks.addAgentTaskConfirmation).toHaveBeenCalledWith(expect.objectContaining({ stepId: "step-write", decision: "pending" }));
+  });
+
+  it("shows successful read-only tool results in the chat summary", () => {
+    expect(formatAgentTaskRun({
+      kind: "succeeded",
+      task: { ...task, status: "succeeded" },
+      completedSteps: [{ ...task.steps[0], status: "succeeded", result: { content: "Janet 手工验收测试" } }],
+    })).toContain("Janet 手工验收测试");
   });
 });
