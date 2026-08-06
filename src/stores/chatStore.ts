@@ -43,6 +43,7 @@ import {
   getRecentInteractions,
   formatMemoriesForPrompt,
 } from "@/runtime/memory/service";
+import { parseSkillInvocation, skillSystemInstruction } from "@/runtime/skill/runtime";
 
 interface Conversation {
   id: string;
@@ -560,6 +561,7 @@ export const useChatStore = create<ChatState>()(
       },
 
       sendMessage: async (content: string, imageUrl?: string, imageBase64?: string) => {
+        const skillInvocation = !imageUrl && !imageBase64 ? parseSkillInvocation(content) : null;
         const state = get();
         let conversation = state.getActiveConversation();
 
@@ -790,7 +792,7 @@ export const useChatStore = create<ChatState>()(
           mood_impact: 0,
         }).catch(console.error);
 
-        if (!imageUrl && !imageBase64 && !manualRouteCommand) {
+        if (!skillInvocation && !imageUrl && !imageBase64 && !manualRouteCommand) {
           try {
             const { createConversationTask } = await import("@/runtime/conversation");
             const routed = await createConversationTask({
@@ -1184,7 +1186,14 @@ export const useChatStore = create<ChatState>()(
           const modelSupportsTools = freshModels.some(
             (m) => m.id === selectedModel && m.supportsFunctionCalling
           );
-          const toolDefinitions = modelSupportsTools ? getRuntimeToolDefinitions("chat") : undefined;
+          const allToolDefinitions = getRuntimeToolDefinitions("chat");
+          const toolDefinitions = modelSupportsTools
+            ? (skillInvocation ? allToolDefinitions.filter((tool) => skillInvocation.allowedToolNames.includes(tool.function.name)) : allToolDefinitions)
+            : undefined;
+
+          if (skillInvocation) {
+            messages.unshift({ role: "system", content: skillSystemInstruction(skillInvocation) });
+          }
 
           // 如果启用了工具，在 system prompt 中注入工具使用引导（融入人设）
           if (toolDefinitions && toolDefinitions.length > 0 && !isVisionRequest) {

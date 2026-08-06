@@ -28,7 +28,20 @@ interface SkillState {
   getInstalledSkills: () => Skill[];
 }
 
-const DEFAULT_SKILLS: Skill[] = [
+export const DEFAULT_SKILLS: Skill[] = [
+  {
+    id: "workspace-inspector",
+    name: "工作区检查助手",
+    description: "读取已授权工作区中的目录和文本文件，并给出简洁说明",
+    icon: "🔎",
+    prompt: "你是一个工作区检查助手。仅在用户给出的已授权工作区中列出目录或读取文本文件，先说明你将读取什么，再基于工具结果简洁回答。不要写入、移动、删除任何文件。",
+    tools: ["list_dir", "read_file", "file_search"],
+    confirmBeforeRun: false,
+    installed: true,
+    category: "效率",
+    version: "1.0",
+    author: "Janet",
+  },
   {
     id: "file-organizer",
     name: "文件整理助手",
@@ -159,6 +172,22 @@ export const useSkillStore = create<SkillState>()(
     }),
     {
       name: "janet-skills",
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState || {}) as Partial<SkillState>;
+        const savedSkills = persisted.skills || [];
+        const savedById = new Map(savedSkills.map((skill) => [skill.id, skill]));
+        const defaultIds = new Set(DEFAULT_SKILLS.map((skill) => skill.id));
+        const skills = [
+          ...DEFAULT_SKILLS.map((skill) => ({ ...skill, ...savedById.get(skill.id) })),
+          ...savedSkills.filter((skill) => !defaultIds.has(skill.id)),
+        ];
+        const savedInstalled = new Set(persisted.installedSkills || []);
+        const installedSkills = Array.from(new Set([
+          ...DEFAULT_SKILLS.filter((skill) => skill.installed && !savedById.has(skill.id)).map((skill) => skill.id),
+          ...savedInstalled,
+        ]));
+        return { ...currentState, ...persisted, skills, installedSkills };
+      },
     }
   )
 );
