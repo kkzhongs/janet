@@ -1,9 +1,10 @@
 import { Settings, Key, Database, Bell, Palette, ExternalLink, Check, Loader2, XCircle, FolderOpen } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { getModelsByProvider, PROVIDER_CONFIGS } from "@/services/api/providers";
 import { AIAPIClient } from "@/services/api/client";
 import { applyAuthorizedWorkspace } from "@/runtime/workspace";
+import { loadMcpServers, refreshMcpToolRegistry, saveMcpServers, type McpServerConfig } from "@/runtime/mcp";
 
 import { testTelegramConnection } from "@/services/telegramBridge";
 
@@ -13,6 +14,7 @@ const tabs = [
   { id: "notification", icon: Bell, label: "通信 (Bot)" },
   { id: "appearance", icon: Palette, label: "外观" },
   { id: "workspace", icon: FolderOpen, label: "授权工作区" },
+  { id: "mcp", icon: Settings, label: "MCP" },
 ];
 
 const themeColors = [
@@ -34,6 +36,19 @@ export default function SettingsPage() {
   const [telegramTestMessage, setTelegramTestMessage] = useState("");
   const [workspaceMessage, setWorkspaceMessage] = useState("");
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
+  const [mcpServers, setMcpServers] = useState<McpServerConfig[]>([]);
+  const [mcpMessage, setMcpMessage] = useState("");
+  const [mcpDraft, setMcpDraft] = useState<McpServerConfig>({ id: "", name: "", command: "", args: [], enabled: true, risk: "read", allowedTools: [] });
+
+  useEffect(() => { loadMcpServers().then(setMcpServers).catch((error) => setMcpMessage(String(error))); }, []);
+  const saveMcp = async () => {
+    try {
+      const next = [...mcpServers.filter((server) => server.id !== mcpDraft.id), mcpDraft];
+      await saveMcpServers(next);
+      const names = await refreshMcpToolRegistry();
+      setMcpServers(next); setMcpMessage(`已保存并发现 ${names.length} 个允许调用的 MCP 工具。`);
+    } catch (error) { setMcpMessage(error instanceof Error ? error.message : String(error)); }
+  };
 
   const {
     apiConfigs,
@@ -779,6 +794,23 @@ export default function SettingsPage() {
               <div><h2 className="text-lg font-medium text-gray-800 mb-2">授权工作区</h2><p className="text-sm text-gray-500">Janet 的文件工具只能访问你明确选择的一个文件夹及其子目录。</p></div>
               <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3"><p className="break-all text-sm text-gray-700">{authorizedWorkspacePath || "尚未选择工作区；文件工具会被拒绝。"}</p><button onClick={chooseWorkspace} className="inline-flex items-center gap-2 rounded-lg bg-janet-500 px-3 py-2 text-sm text-white hover:bg-janet-600"><FolderOpen size={16} />选择工作区</button>{workspaceMessage && <p className="text-xs text-gray-500 break-all">{workspaceMessage}</p>}</div>
               <p className="text-xs text-amber-700">不会自动授权应用启动目录；文件工具必须使用所选工作区中的绝对路径。</p>
+            </div>
+          )}
+
+          {activeTab === "mcp" && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">仅支持你手工配置并启用的本地 stdio MCP Server。Janet 不会自动安装或启动未知 Server；“写入”类型工具每次都会要求确认。</div>
+              <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
+                <input value={mcpDraft.id} onChange={(e) => setMcpDraft((v) => ({ ...v, id: e.target.value }))} placeholder="Server ID，例如 local-demo" className="w-full rounded-lg border p-2 text-sm" />
+                <input value={mcpDraft.name} onChange={(e) => setMcpDraft((v) => ({ ...v, name: e.target.value }))} placeholder="显示名称" className="w-full rounded-lg border p-2 text-sm" />
+                <input value={mcpDraft.command} onChange={(e) => setMcpDraft((v) => ({ ...v, command: e.target.value }))} placeholder="命令，例如 node" className="w-full rounded-lg border p-2 text-sm" />
+                <input value={mcpDraft.args.join(" ")} onChange={(e) => setMcpDraft((v) => ({ ...v, args: e.target.value.trim() ? e.target.value.trim().split(/\s+/) : [] }))} placeholder="参数，以空格分隔" className="w-full rounded-lg border p-2 text-sm" />
+                <input value={mcpDraft.allowedTools.join(",")} onChange={(e) => setMcpDraft((v) => ({ ...v, allowedTools: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) }))} placeholder="允许的工具名，逗号分隔" className="w-full rounded-lg border p-2 text-sm" />
+                <div className="flex gap-4 text-sm"><label>风险：<select value={mcpDraft.risk} onChange={(e) => setMcpDraft((v) => ({ ...v, risk: e.target.value as "read" | "write" }))} className="border rounded p-1"><option value="read">只读</option><option value="write">写入（每次确认）</option></select></label><label><input type="checkbox" checked={mcpDraft.enabled} onChange={(e) => setMcpDraft((v) => ({ ...v, enabled: e.target.checked }))} /> 启用</label></div>
+                <button onClick={saveMcp} className="rounded-lg bg-janet-500 px-3 py-2 text-sm text-white">保存并发现工具</button>
+                {mcpMessage && <p className="text-xs text-gray-600">{mcpMessage}</p>}
+              </div>
+              {mcpServers.length > 0 && <div className="rounded-xl border border-gray-200 bg-white p-4 text-sm space-y-2">{mcpServers.map((server) => <div key={server.id} className="flex justify-between"><span>{server.name}（{server.id}）</span><span>{server.enabled ? "已启用" : "已禁用"} · {server.risk}</span></div>)}</div>}
             </div>
           )}
         </div>

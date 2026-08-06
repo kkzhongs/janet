@@ -1,4 +1,5 @@
 mod agent_bridge;
+mod mcp_bridge;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Emitter, Manager};
@@ -46,6 +47,16 @@ fn set_agent_workspace(path: String) -> Result<String, String> {
 #[tauri::command]
 fn get_agent_workspace() -> Option<String> {
     agent_bridge::get_workspace_root()
+}
+
+#[tauri::command]
+fn mcp_list_tools(config: mcp_bridge::McpServerLaunch) -> Result<Vec<mcp_bridge::McpToolDescriptor>, String> {
+    mcp_bridge::list_tools(config)
+}
+
+#[tauri::command]
+fn mcp_call_tool(config: mcp_bridge::McpServerLaunch, tool_name: String, arguments: serde_json::Value) -> Result<serde_json::Value, String> {
+    mcp_bridge::call_tool(config, tool_name, arguments)
 }
 
 const CREDENTIAL_SERVICE: &str = "janet-desktop";
@@ -475,6 +486,8 @@ pub fn run() {
             get_agent_bridge_token,
             set_agent_workspace,
             get_agent_workspace,
+            mcp_list_tools,
+            mcp_call_tool,
             save_credential,
             load_credential,
         ])

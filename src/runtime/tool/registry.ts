@@ -11,6 +11,15 @@ export function registerRuntimeTool(tool: RuntimeTool): void {
   registry.set(name, tool);
 }
 
+/** MCP discovery is repeatable; replacing only names in its reserved namespace is intentional. */
+export function replaceRuntimeTool(tool: RuntimeTool): void {
+  registry.set(tool.definition.function.name, tool);
+}
+
+export function unregisterRuntimeTools(predicate: (name: string) => boolean): void {
+  for (const name of registry.keys()) if (predicate(name)) registry.delete(name);
+}
+
 export function getRuntimeTool(name: string): RuntimeTool | undefined {
   return registry.get(name);
 }

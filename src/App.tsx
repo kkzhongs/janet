@@ -70,6 +70,8 @@ function App() {
     initChatStore().then(async () => {
       await useSettingsStore.getState().hydrateSecrets();
       await restoreAuthorizedWorkspace().catch(console.warn);
+      const { refreshMcpToolRegistry } = await import("./runtime/mcp");
+      await refreshMcpToolRegistry().catch(console.warn);
       await recoverAgentTasksAfterRestart().catch(console.error);
       executeCatchUp().then(() => {
         generateMissingDiaries().catch(console.error);
