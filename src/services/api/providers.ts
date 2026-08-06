@@ -47,6 +47,15 @@ export const DEFAULT_MODELS: AIModel[] = [
     supportsFunctionCalling: true,
   },
   {
+    id: "deepseek-chat",
+    name: "DeepSeek Chat",
+    provider: "deepseek",
+    description: "DeepSeek 通用对话模型",
+    maxTokens: 64000,
+    supportsStreaming: true,
+    supportsFunctionCalling: true,
+  },
+  {
     id: "deepseek-v4-flash",
     name: "DeepSeek V4 Flash",
     provider: "deepseek",

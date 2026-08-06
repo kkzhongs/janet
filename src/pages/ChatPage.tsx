@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Send, Plus, Image, MapPin, X, CloudSun, RefreshCw } from "lucide-react";
+import { Send, Plus, Image, MapPin, X, CloudSun, RefreshCw, Wrench, ChevronDown, ChevronRight } from "lucide-react";
 import { usePersonaStore } from "@/stores/personaStore";
 import { useChatStore } from "@/stores/chatStore";
 import { lifeEngine } from "@/engine/lifeEngine";
@@ -9,13 +9,17 @@ import MarkdownRenderer from "@/components/MarkdownRenderer";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useWeatherStore } from "@/stores/weatherStore";
 import { getWeatherDisplayText } from "@/services/weatherService";
+import { emitPetEvent } from "@/runtime/pet/petEventBus";
+import { useNavigate } from "react-router-dom";
 
 export default function ChatPage() {
+  const navigate = useNavigate();
   const [input, setInput] = useState("");
   const [showThinking, setShowThinking] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [pendingImage, setPendingImage] = useState<{ blobUrl: string; file: File } | null>(null);
   const [weatherRefreshing, setWeatherRefreshing] = useState(false);
+  const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set());
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -154,7 +158,13 @@ export default function ChatPage() {
     }
 
     // 发送消息（使用原有的sendMessage，并带上图片）
-    await sendMessage(userMsg, displayImageUrl || undefined, imageBase64);
+    await emitPetEvent({ type: "chat:user_message" }).catch(console.error);
+    await emitPetEvent({ type: "chat:assistant_thinking" }).catch(console.error);
+    try {
+      await sendMessage(userMsg, displayImageUrl || undefined, imageBase64);
+    } finally {
+      await emitPetEvent({ type: "chat:assistant_done" }).catch(console.error);
+    }
 
     if (pendingImage) {
       setPendingImage(null);
@@ -380,7 +390,12 @@ export default function ChatPage() {
             const showAvatar = index === 0 || messages[index - 1]?.role !== msg.role;
             const imageUrl = !isUser ? extractImageUrl(msg.content) : null;
             const textContent = !isUser && imageUrl ? removeImageMarkdown(msg.content) : msg.content;
-            const blocks = isUser ? [{ type: 'text', content: msg.content }] : splitMessageBlocks(textContent);
+
+            const toolCallMatch = !isUser ? textContent.match(/^((?:🔧[^\n]+\n?)+)\n\n([\s\S]*)$/) : null;
+            const toolSummary = toolCallMatch ? toolCallMatch[1] : null;
+            const actualContent = toolCallMatch ? toolCallMatch[2] : textContent;
+
+            const blocks = isUser ? [{ type: 'text', content: msg.content }] : splitMessageBlocks(actualContent);
 
             let assistantImageSrc: string | null = null;
             if (!isUser && msg.imageUrl) {
@@ -437,6 +452,43 @@ export default function ChatPage() {
                   </div>
                 )}
                 
+                {/* 工具调用卡片 */}
+                {!isUser && toolSummary && (
+                  <div className="flex gap-3 justify-start">
+                    <div className="w-8 flex-shrink-0" />
+                    <div className="max-w-[70%]">
+                      <button
+                        onClick={() => {
+                          setExpandedTools((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(msg.id)) next.delete(msg.id);
+                            else next.add(msg.id);
+                            return next;
+                          });
+                        }}
+                        className="flex items-center gap-2 px-3 py-2 bg-blue-50 border border-blue-200 rounded-xl text-sm text-blue-700 hover:bg-blue-100 transition-colors w-full text-left"
+                      >
+                        <Wrench size={14} />
+                        <span className="font-medium">工具调用</span>
+                        {expandedTools.has(msg.id) ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                      </button>
+                      {expandedTools.has(msg.id) && (
+                        <div className="mt-1 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-600 space-y-1">
+                          {toolSummary.split("\n").filter(Boolean).map((line, i) => (
+                            <div key={i} className="flex items-center gap-1.5">
+                              {line.includes("❌") ? (
+                                <span className="text-red-500">{line.replace("🔧 ", "")}</span>
+                              ) : (
+                                <span className="text-green-600">{line.replace("🔧 ", "")}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {blocks.map((block, blockIndex) => {
                   const isFirstBlock = blockIndex === 0;
                   const currentShowAvatar = !isUser && (showAvatar ? isFirstBlock : false);
@@ -465,11 +517,18 @@ export default function ChatPage() {
                           </div>
                         )}
                         <div
+                          role={block.type === "action" ? "button" : undefined}
+                          tabIndex={block.type === "action" ? 0 : undefined}
+                          onClick={block.type === "action" ? () => navigate("/agent-tasks") : undefined}
+                          onKeyDown={block.type === "action" ? (event) => {
+                            if (event.key === "Enter" || event.key === " ") navigate("/agent-tasks");
+                          } : undefined}
+                          title={block.type === "action" ? "打开智能体任务" : undefined}
                           className={`px-4 py-2.5 rounded-2xl ${
                             isUser
                               ? "bg-janet-500 text-white rounded-br-md"
                               : block.type === 'action'
-                                ? "bg-pink-50 border border-pink-100 text-pink-600 italic rounded-bl-md text-sm shadow-sm"
+                                ? "bg-pink-50 border border-pink-100 text-pink-600 italic rounded-bl-md text-sm shadow-sm cursor-pointer hover:bg-pink-100 transition-colors"
                                 : "bg-white border border-gray-200 rounded-bl-md shadow-sm"
                           }`}
                         >

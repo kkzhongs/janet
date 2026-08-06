@@ -1,8 +1,14 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import { create } from "zustand";
-import { Message, ChatMessage } from "@/services/api/types";
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import { create } from "zustand";
+import { Message, ChatMessage, ToolCall, ToolResult } from "@/services/api/types";
 import { AIAPIClient } from "@/services/api/client";
 import { useSettingsStore } from "./settingsStore";
 import { usePersonaStore } from "./personaStore";
+import {
+  executeRuntimeToolCall,
+  getRuntimeToolDefinitions,
+  getRuntimeToolDisplayName,
+} from "@/runtime/tool";
+import { getModelsByProvider } from "@/services/api/providers";
 import {
   detectScheduleIntent,
   extractScheduleFromChat,
@@ -784,6 +790,64 @@ export const useChatStore = create<ChatState>()(
           mood_impact: 0,
         }).catch(console.error);
 
+        if (!imageUrl && !imageBase64 && !manualRouteCommand) {
+          try {
+            const { createConversationTask } = await import("@/runtime/conversation");
+            const routed = await createConversationTask({
+              content,
+              conversationId: conversation.id,
+              traceId: `conversation-${conversation.id}-${userMsg.id}`,
+            });
+            if (routed.route.kind === "task" && routed.task) {
+              let taskReply: string;
+              try {
+                const { formatAgentTaskPlan, formatAgentTaskRun, planAgentTask, runPendingAgentTask } = await import("@/runtime/task");
+                const plan = await planAgentTask(routed.task);
+                const outcome = await runPendingAgentTask(routed.task.id);
+                taskReply = `${formatAgentTaskPlan(plan)}${formatAgentTaskRun(outcome)}`;
+              } catch (error) {
+                const reason = error instanceof Error ? error.message : String(error);
+                taskReply = `我已经把这件事登记成任务（${routed.task.id}），但暂时无法生成可执行计划：${reason}。任务已暂停，尚未执行任何工具。`;
+              }
+              const assistantMsg: Message = {
+                id: `task-draft-${Date.now()}`,
+                role: "assistant",
+                content: taskReply,
+                timestamp: Date.now(),
+              };
+              autoSaveSet((state) => ({
+                conversations: state.conversations.map((c) =>
+                  c.id === conversation!.id
+                    ? { ...c, messages: [...c.messages, assistantMsg], updatedAt: assistantMsg.timestamp }
+                    : c
+                ),
+                isLoading: false,
+                streamingContent: "",
+              }));
+              return { text: assistantMsg.content };
+            }
+          } catch (error) {
+            console.error("[ConversationRouter] 创建任务失败，回退到普通聊天:", error);
+            const reason = error instanceof Error ? error.message : String(error);
+            const assistantMsg: Message = {
+              id: `task-error-${Date.now()}`,
+              role: "assistant",
+              content: `任务运行时初始化失败，未执行任何工具：${reason}`,
+              timestamp: Date.now(),
+            };
+            autoSaveSet((state) => ({
+              conversations: state.conversations.map((c) =>
+                c.id === conversation!.id
+                  ? { ...c, messages: [...c.messages, assistantMsg], updatedAt: assistantMsg.timestamp }
+                  : c
+              ),
+              isLoading: false,
+              streamingContent: "",
+            }));
+            return { text: assistantMsg.content };
+          }
+        }
+
         if (manualRouteCommand) {
           const isEnterAlternate = manualRouteCommand === "enter_alternate";
           const routeProvider = isEnterAlternate ? "grok" : settings.safeRoute.provider;
@@ -1114,18 +1178,74 @@ export const useChatStore = create<ChatState>()(
             messages.push({ role: "user", content });
           }
 
-          const stream = client.streamChat({
-            model: selectedModel,
-            messages,
-            temperature: 0.8, // 稍微提高温度让回复更有个性
-            max_tokens: 1024, // 防止无限生成
-            stream: !isVisionRequest, // 阿里云等某些视觉 API 对 stream 支持不好，如果发图最好关掉 stream
-          });
+          const freshModels = getModelsByProvider(selectedProvider);
+          const toolConversationId = conversation.id;
+          const toolTraceId = `chat-${toolConversationId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const modelSupportsTools = freshModels.some(
+            (m) => m.id === selectedModel && m.supportsFunctionCalling
+          );
+          const toolDefinitions = modelSupportsTools ? getRuntimeToolDefinitions("chat") : undefined;
+
+          // 如果启用了工具，在 system prompt 中注入工具使用引导（融入人设）
+          if (toolDefinitions && toolDefinitions.length > 0 && !isVisionRequest) {
+            const toolGuide = `\n\n【工作能力】作为你的首席私人助理，当你需要查询天气、新闻、实时信息、文件内容等时，我会使用以下工具来确保信息准确。重要规则：\n1. 当用户询问天气、新闻、实时数据时，必须调用对应工具，不要凭记忆回答\n2. 调用工具后，必须基于工具返回的结果回答用户，不要忽略工具结果\n3. 不要说你不知道或让用户去问别人`;
+            if (messages[0].role === "system") {
+              messages[0].content = (messages[0].content as string) + toolGuide;
+            }
+          }
 
           let fullContent = "";
-          for await (const chunk of stream) {
-            fullContent += chunk;
-            set({ streamingContent: fullContent });
+
+          if (toolDefinitions && toolDefinitions.length > 0 && !isVisionRequest) {
+            const toolCallMessages: Array<{ call: ToolCall; result: ToolResult }> = [];
+
+            const reply = await client.chatCompleteWithTools(
+              {
+                model: selectedModel,
+                messages,
+                temperature: 0.8,
+                max_tokens: 1024,
+                stream: false,
+                tools: toolDefinitions,
+              },
+              (toolCall) => executeRuntimeToolCall(toolCall, {
+                source: "chat",
+                conversationId: toolConversationId,
+                traceId: toolTraceId,
+              }),
+              (tc) => {
+                const displayName = getRuntimeToolDisplayName(tc.function.name);
+                set({ streamingContent: `🔧 正在调用工具: ${displayName}...` });
+              },
+              (result) => {
+                toolCallMessages.push({
+                  call: { id: result.tool_call_id, type: "function", function: { name: result.name, arguments: "" } },
+                  result,
+                });
+              }
+            );
+
+            fullContent = reply;
+
+            if (toolCallMessages.length > 0) {
+              const toolSummary = toolCallMessages
+                .map((t) => `🔧 ${getRuntimeToolDisplayName(t.call.function.name)}: ${t.result.error ? "❌ 失败" : "✅ 完成"}`)
+                .join("\n");
+              fullContent = toolSummary + "\n\n" + fullContent;
+            }
+          } else {
+            const stream = client.streamChat({
+              model: selectedModel,
+              messages,
+              temperature: 0.8,
+              max_tokens: 1024,
+              stream: !isVisionRequest,
+            });
+
+            for await (const chunk of stream) {
+              fullContent += chunk;
+              set({ streamingContent: fullContent });
+            }
           }
 
           // ====== Janet 生图触发逻辑 ======

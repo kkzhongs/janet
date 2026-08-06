@@ -1,8 +1,9 @@
-import { Settings, Key, Database, Bell, Palette, ExternalLink, Check, Loader2, XCircle } from "lucide-react";
+import { Settings, Key, Database, Bell, Palette, ExternalLink, Check, Loader2, XCircle, FolderOpen } from "lucide-react";
 import { useState } from "react";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { getModelsByProvider, PROVIDER_CONFIGS } from "@/services/api/providers";
 import { AIAPIClient } from "@/services/api/client";
+import { applyAuthorizedWorkspace } from "@/runtime/workspace";
 
 import { testTelegramConnection } from "@/services/telegramBridge";
 
@@ -11,6 +12,7 @@ const tabs = [
   { id: "memory", icon: Database, label: "记忆设置" },
   { id: "notification", icon: Bell, label: "通信 (Bot)" },
   { id: "appearance", icon: Palette, label: "外观" },
+  { id: "workspace", icon: FolderOpen, label: "授权工作区" },
 ];
 
 const themeColors = [
@@ -30,6 +32,8 @@ export default function SettingsPage() {
   const [apiTestMessage, setApiTestMessage] = useState<Record<string, string>>({});
   const [telegramTestStatus, setTelegramTestStatus] = useState<"idle" | "checking" | "success" | "error">("idle");
   const [telegramTestMessage, setTelegramTestMessage] = useState("");
+  const [workspaceMessage, setWorkspaceMessage] = useState("");
+  const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
 
   const {
     apiConfigs,
@@ -69,14 +73,34 @@ export default function SettingsPage() {
     setVisionModel,
     desktopPetEnabled,
     setDesktopPetEnabled,
+    authorizedWorkspacePath,
   } = useSettingsStore();
 
-  const handleSaveKey = (provider: string, key: string) => {
-    setApiKey(provider, key);
-    setSavedKeys((prev) => ({ ...prev, [provider]: true }));
-    setTimeout(() => {
-      setSavedKeys((prev) => ({ ...prev, [provider]: false }));
-    }, 2000);
+  const chooseWorkspace = async () => {
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const selected = await open({ directory: true, multiple: false, title: "选择 Janet 可访问的工作区" });
+      if (!selected || Array.isArray(selected)) return;
+      setWorkspaceMessage(`已授权：${await applyAuthorizedWorkspace(selected)}`);
+    } catch (error) {
+      setWorkspaceMessage(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const handleSaveKey = async (provider: string, key: string) => {
+    try {
+      await setApiKey(provider, key);
+      setSavedKeys((prev) => ({ ...prev, [provider]: true }));
+      setTimeout(() => {
+        setSavedKeys((prev) => ({ ...prev, [provider]: false }));
+      }, 2000);
+    } catch (error) {
+      setApiTestStatus((prev) => ({ ...prev, [provider]: "error" }));
+      setApiTestMessage((prev) => ({
+        ...prev,
+        [provider]: `密钥未能保存到 Windows 凭据管理器：${error instanceof Error ? error.message : String(error)}`,
+      }));
+    }
   };
 
   const handleSaveBaseUrl = (provider: string, baseUrl: string) => {
@@ -197,7 +221,7 @@ export default function SettingsPage() {
                   API 配置
                 </h2>
                 <p className="text-sm text-gray-500 mb-4">
-                  配置你的 AI 模型 API Key，所有数据仅存储在本地
+                  API Key 会安全保存到 Windows 凭据管理器；不会写入浏览器本地存储。
                 </p>
 
                 <div className="space-y-4">
@@ -236,14 +260,11 @@ export default function SettingsPage() {
                         <div className="flex gap-2">
                           <input
                             type="password"
-                            defaultValue={apiConfigs[provider]?.apiKey || ""}
+                            value={keyDrafts[provider] ?? apiConfigs[provider]?.apiKey ?? ""}
                             placeholder={config.keyPlaceholder}
                             className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-janet-400"
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                handleSaveKey(provider, e.target.value);
-                              }
-                            }}
+                            onChange={(e) => setKeyDrafts((prev) => ({ ...prev, [provider]: e.target.value }))}
+                            onBlur={(e) => void handleSaveKey(provider, e.target.value)}
                           />
                           <button
                             onClick={() => activateProviderEditor(provider)}
@@ -750,6 +771,14 @@ export default function SettingsPage() {
                   </div>
                 </div>
               </div>
+            </div>
+          )}
+
+          {activeTab === "workspace" && (
+            <div className="max-w-xl space-y-4">
+              <div><h2 className="text-lg font-medium text-gray-800 mb-2">授权工作区</h2><p className="text-sm text-gray-500">Janet 的文件工具只能访问你明确选择的一个文件夹及其子目录。</p></div>
+              <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3"><p className="break-all text-sm text-gray-700">{authorizedWorkspacePath || "尚未选择工作区；文件工具会被拒绝。"}</p><button onClick={chooseWorkspace} className="inline-flex items-center gap-2 rounded-lg bg-janet-500 px-3 py-2 text-sm text-white hover:bg-janet-600"><FolderOpen size={16} />选择工作区</button>{workspaceMessage && <p className="text-xs text-gray-500 break-all">{workspaceMessage}</p>}</div>
+              <p className="text-xs text-amber-700">不会自动授权应用启动目录；文件工具必须使用所选工作区中的绝对路径。</p>
             </div>
           )}
         </div>

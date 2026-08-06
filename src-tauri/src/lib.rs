@@ -1,9 +1,20 @@
+mod agent_bridge;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use tauri_plugin_sql::{Migration, MigrationKind};
 
 static PET_VISIBLE: AtomicBool = AtomicBool::new(false);
+static AGENT_BRIDGE_TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+#[derive(serde::Serialize)]
+struct PetMonitorBounds {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
 
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -20,6 +31,59 @@ fn get_os_type() -> String {
     return "linux".to_string();
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     return "unknown".to_string();
+}
+
+#[tauri::command]
+fn get_agent_bridge_token() -> String {
+    AGENT_BRIDGE_TOKEN.get().cloned().unwrap_or_default()
+}
+
+#[tauri::command]
+fn set_agent_workspace(path: String) -> Result<String, String> {
+    agent_bridge::set_workspace_root(path)
+}
+
+#[tauri::command]
+fn get_agent_workspace() -> Option<String> {
+    agent_bridge::get_workspace_root()
+}
+
+const CREDENTIAL_SERVICE: &str = "janet-desktop";
+
+fn credential_entry(name: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(CREDENTIAL_SERVICE, name).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn save_credential(name: String, value: String) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("credential name cannot be empty".to_string());
+    }
+    if value.is_empty() {
+        return credential_entry(&name)?.delete_credential().or_else(|error| {
+            // Removing a missing credential is equivalent to the desired final state.
+            if error.to_string().to_lowercase().contains("not found") { Ok(()) } else { Err(error) }
+        }).map_err(|error| error.to_string());
+    }
+    credential_entry(&name)?.set_password(&value).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn load_credential(name: String) -> Result<Option<String>, String> {
+    if name.trim().is_empty() {
+        return Err("credential name cannot be empty".to_string());
+    }
+    match credential_entry(&name)?.get_password() {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.to_string().to_lowercase().contains("not found") => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn create_agent_bridge_token() -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("failed to generate agent bridge token");
+    bytes.iter().map(|byte| format!("{:02x}", byte)).collect()
 }
 
 fn do_create_pet_window(app: &tauri::AppHandle) -> Result<(), String> {
@@ -88,6 +152,24 @@ fn set_pet_position(app: tauri::AppHandle, x: i32, y: i32) -> Result<(), String>
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[tauri::command]
+fn get_pet_monitor_bounds(app: tauri::AppHandle) -> Result<Option<PetMonitorBounds>, String> {
+    if let Some(window) = app.get_webview_window("janet-pet") {
+        let monitor = window.current_monitor().map_err(|e| e.to_string())?;
+        return Ok(monitor.map(|m| {
+            let position = m.position();
+            let size = m.size();
+            PetMonitorBounds {
+                x: position.x,
+                y: position.y,
+                width: size.width,
+                height: size.height,
+            }
+        }));
+    }
+    Ok(None)
 }
 
 #[tauri::command]
@@ -246,6 +328,109 @@ pub fn run() {
             ",
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 8,
+            description: "create_tool_execution_log_table",
+            sql: "
+                CREATE TABLE IF NOT EXISTS tool_execution_log (
+                    id TEXT PRIMARY KEY,
+                    tool_name TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    risk TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    args_json TEXT NOT NULL,
+                    result_preview TEXT,
+                    error TEXT,
+                    conversation_id TEXT,
+                    started_at INTEGER NOT NULL,
+                    finished_at INTEGER NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_tool_execution_started_at ON tool_execution_log(started_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_tool_execution_tool_name ON tool_execution_log(tool_name);
+            ",
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 9,
+            description: "add_task_and_trace_to_tool_execution_log",
+            sql: "
+                ALTER TABLE tool_execution_log ADD COLUMN task_id TEXT;
+                ALTER TABLE tool_execution_log ADD COLUMN trace_id TEXT;
+                CREATE INDEX IF NOT EXISTS idx_tool_execution_task_id ON tool_execution_log(task_id);
+                CREATE INDEX IF NOT EXISTS idx_tool_execution_trace_id ON tool_execution_log(trace_id);
+            ",
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 10,
+            description: "create_agent_task_runtime_tables",
+            sql: "
+                CREATE TABLE IF NOT EXISTS agent_task (
+                    id TEXT PRIMARY KEY,
+                    conversation_id TEXT,
+                    request TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    plan_json TEXT NOT NULL DEFAULT '[]',
+                    trace_id TEXT NOT NULL,
+                    current_step_index INTEGER,
+                    result_json TEXT,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_agent_task_status_updated ON agent_task(status, updated_at);
+                CREATE INDEX IF NOT EXISTS idx_agent_task_conversation ON agent_task(conversation_id, updated_at);
+
+                CREATE TABLE IF NOT EXISTS agent_task_step (
+                    id TEXT PRIMARY KEY,
+                    task_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    tool_name TEXT,
+                    args_json TEXT,
+                    status TEXT NOT NULL,
+                    requires_confirmation INTEGER NOT NULL DEFAULT 0,
+                    idempotency_key TEXT,
+                    result_json TEXT,
+                    error TEXT,
+                    started_at INTEGER,
+                    finished_at INTEGER,
+                    UNIQUE(task_id, sequence)
+                );
+                CREATE INDEX IF NOT EXISTS idx_agent_task_step_task_sequence ON agent_task_step(task_id, sequence);
+                CREATE INDEX IF NOT EXISTS idx_agent_task_step_idempotency ON agent_task_step(idempotency_key);
+
+                CREATE TABLE IF NOT EXISTS agent_task_attempt (
+                    id TEXT PRIMARY KEY,
+                    task_id TEXT NOT NULL,
+                    step_id TEXT,
+                    trace_id TEXT NOT NULL,
+                    tool_name TEXT,
+                    args_json TEXT,
+                    status TEXT NOT NULL,
+                    result_preview TEXT,
+                    error TEXT,
+                    started_at INTEGER NOT NULL,
+                    finished_at INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS idx_agent_task_attempt_task ON agent_task_attempt(task_id, started_at);
+                CREATE INDEX IF NOT EXISTS idx_agent_task_attempt_trace ON agent_task_attempt(trace_id);
+
+                CREATE TABLE IF NOT EXISTS agent_task_confirmation (
+                    id TEXT PRIMARY KEY,
+                    task_id TEXT NOT NULL,
+                    step_id TEXT NOT NULL,
+                    trace_id TEXT NOT NULL,
+                    decision TEXT NOT NULL,
+                    preview TEXT NOT NULL,
+                    requested_at INTEGER NOT NULL,
+                    decided_at INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS idx_agent_task_confirmation_task ON agent_task_confirmation(task_id, requested_at);
+                CREATE INDEX IF NOT EXISTS idx_agent_task_confirmation_pending ON agent_task_confirmation(decision, requested_at);
+            ",
+            kind: MigrationKind::Up,
+        },
     ];
 
     tauri::Builder::default()
@@ -258,21 +443,23 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new()
-            .with_handler(move |app, shortcut, event| {
-                if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed
-                    && shortcut.to_string() == "Ctrl+Shift+J"
-                {
-                    let should_show = !PET_VISIBLE.load(Ordering::SeqCst);
-                    if should_show {
-                        let _ = do_create_pet_window(&app);
-                    } else if let Some(window) = app.get_webview_window("janet-pet") {
-                        let _ = window.hide();
-                        PET_VISIBLE.store(false, Ordering::SeqCst);
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(move |app, shortcut, event| {
+                    if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed
+                        && shortcut.to_string() == "Ctrl+Shift+J"
+                    {
+                        let should_show = !PET_VISIBLE.load(Ordering::SeqCst);
+                        if should_show {
+                            let _ = do_create_pet_window(&app);
+                        } else if let Some(window) = app.get_webview_window("janet-pet") {
+                            let _ = window.hide();
+                            PET_VISIBLE.store(false, Ordering::SeqCst);
+                        }
                     }
-                }
-            })
-            .build()
+                })
+                .build(),
         )
         .invoke_handler(tauri::generate_handler![
             greet,
@@ -282,8 +469,14 @@ pub fn run() {
             hide_pet_window,
             toggle_pet_window,
             set_pet_position,
+            get_pet_monitor_bounds,
             focus_main_window,
             is_pet_window_visible,
+            get_agent_bridge_token,
+            set_agent_workspace,
+            get_agent_workspace,
+            save_credential,
+            load_credential,
         ])
         .setup(move |app| {
             if let Ok(shortcut) = "Ctrl+Shift+J".parse::<tauri_plugin_global_shortcut::Shortcut>() {
@@ -291,17 +484,23 @@ pub fn run() {
             }
 
             let show_pet_item = tauri::menu::MenuItem::with_id(
-                app, "show_pet", "显示/隐藏桌宠", true, None::<&str>,
+                app,
+                "show_pet",
+                "显示/隐藏桌宠",
+                true,
+                None::<&str>,
             )?;
-            let show_main_item = tauri::menu::MenuItem::with_id(
-                app, "show_main", "显示主窗口", true, None::<&str>,
-            )?;
+            let show_main_item =
+                tauri::menu::MenuItem::with_id(app, "show_main", "显示主窗口", true, None::<&str>)?;
             let settings_item = tauri::menu::MenuItem::with_id(
-                app, "open_settings", "设置...", true, None::<&str>,
+                app,
+                "open_settings",
+                "设置...",
+                true,
+                None::<&str>,
             )?;
-            let quit_item = tauri::menu::MenuItem::with_id(
-                app, "quit", "退出", true, None::<&str>,
-            )?;
+            let quit_item =
+                tauri::menu::MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
             let separator = tauri::menu::PredefinedMenuItem::separator(app)?;
 
             let menu = tauri::menu::Menu::with_items(
@@ -360,6 +559,11 @@ pub fn run() {
             tray_builder.build(app)?;
 
             init_pet_window_shadow(app);
+
+            // 启动 agent_bridge HTTP 服务（后台线程，不阻塞）
+            let agent_token = create_agent_bridge_token();
+            let _ = AGENT_BRIDGE_TOKEN.set(agent_token.clone());
+            agent_bridge::start_server(agent_token);
 
             Ok(())
         })

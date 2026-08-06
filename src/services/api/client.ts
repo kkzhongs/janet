@@ -1,6 +1,8 @@
 import {
   ChatCompletionRequest,
   APIConfig,
+  ToolCall,
+  ToolResult,
 } from "./types";
 
 export class AIAPIClient {
@@ -163,23 +165,35 @@ export class AIAPIClient {
               content: textParts || "[图片]",
             };
           }
-          return {
+
+          const base: any = {
             role: m.role,
             content: m.content,
           };
+
+          if (m.role === "tool" && m.tool_call_id) {
+            base.tool_call_id = m.tool_call_id;
+          }
+
+          if (m.role === "assistant" && m.tool_calls && m.tool_calls.length > 0) {
+            base.tool_calls = m.tool_calls;
+          }
+
+          return base;
         });
 
         const payload: any = {
           ...request,
           messages,
-          // 限制最大 token 防止模型无限生成
           max_tokens: request.max_tokens || 1024,
-          // 轻微提高温度增加多样性
           temperature: request.temperature ?? 0.8,
-          // top_p 采样减少极端重复
           top_p: 0.9,
           stream: request.stream ?? true,
         };
+
+        if (request.tools && request.tools.length > 0) {
+          payload.tools = request.tools;
+        }
 
         // Grok-4 不支持某些参数（如 stop, repetition_penalty），做兼容处理
         if (this.config.provider === "grok" && request.model.startsWith("grok-4")) {
@@ -335,10 +349,15 @@ export class AIAPIClient {
   }
 
   async chatComplete(request: ChatCompletionRequest): Promise<string> {
+    const result = await this.chatCompleteRaw(request);
+    return result.text;
+  }
+
+  async chatCompleteRaw(
+    request: ChatCompletionRequest
+  ): Promise<{ text: string; tool_calls?: ToolCall[] }> {
     const endpoint = this.buildEndpoint(request.model);
     const body = this.convertToProviderFormat(request);
-    
-    // 对于 chatComplete，我们明确不需要 stream
     body.stream = false;
 
     try {
@@ -354,19 +373,84 @@ export class AIAPIClient {
       }
 
       const data = await response.json();
-      
+
       switch (this.config.provider) {
-        case "anthropic":
-          return data.content?.[0]?.text || "";
-        case "gemini":
-          return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        default:
-          return data.choices?.[0]?.message?.content || "";
+        case "anthropic": {
+          const text = data.content?.[0]?.text || "";
+          return { text };
+        }
+        case "gemini": {
+          const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+          return { text };
+        }
+        default: {
+          const message = data.choices?.[0]?.message;
+          return {
+            text: message?.content || "",
+            tool_calls: message?.tool_calls,
+          };
+        }
       }
     } catch (error) {
       console.error("chatComplete API 请求失败:", error);
       throw error;
     }
+  }
+
+  async chatCompleteWithTools(
+    request: ChatCompletionRequest,
+    toolExecutor: (toolCall: ToolCall) => Promise<ToolResult>,
+    onToolCallStart?: (toolCall: ToolCall) => void,
+    onToolCallEnd?: (result: ToolResult) => void,
+    maxRounds: number = 5
+  ): Promise<string> {
+    const messages = [...request.messages];
+    let currentRequest = { ...request, stream: false as const };
+
+    for (let round = 0; round < maxRounds; round++) {
+      currentRequest.messages = messages;
+      const result = await this.chatCompleteRaw(currentRequest);
+
+      if (!result.tool_calls || result.tool_calls.length === 0) {
+        return result.text;
+      }
+
+      messages.push({
+        role: "assistant",
+        content: result.text || "",
+        tool_calls: result.tool_calls,
+      });
+
+      for (const toolCall of result.tool_calls) {
+        onToolCallStart?.(toolCall);
+
+        let toolResult: ToolResult;
+        try {
+          toolResult = await toolExecutor(toolCall);
+        } catch (err) {
+          toolResult = {
+            tool_call_id: toolCall.id,
+            name: toolCall.function.name,
+            content: `工具执行失败: ${err instanceof Error ? err.message : String(err)}`,
+            error: true,
+          };
+        }
+
+        onToolCallEnd?.(toolResult);
+
+        messages.push({
+          role: "tool",
+          content: toolResult.content,
+          tool_call_id: toolCall.id,
+          name: toolCall.function.name,
+        });
+      }
+    }
+
+    currentRequest.messages = messages;
+    currentRequest.tools = undefined;
+    const finalResult = await this.chatCompleteRaw(currentRequest);
+    return finalResult.text;
   }
 
   async testConnection(model: string): Promise<string> {

@@ -4,6 +4,46 @@ import { ensureMemoryEmbedding } from "@/services/embeddingService";
 
 let dbInstance: Database | null = null;
 
+/** Repairs legacy installs where task-runtime migrations were not applied. */
+async function ensureTaskRuntimeSchema(db: Database): Promise<void> {
+  await db.execute(`CREATE TABLE IF NOT EXISTS tool_execution_log (
+    id TEXT PRIMARY KEY, tool_name TEXT NOT NULL, source TEXT NOT NULL, risk TEXT NOT NULL,
+    status TEXT NOT NULL, args_json TEXT NOT NULL, result_preview TEXT, error TEXT,
+    conversation_id TEXT, task_id TEXT, trace_id TEXT, started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL
+  )`);
+  await db.execute("CREATE INDEX IF NOT EXISTS idx_tool_execution_started_at ON tool_execution_log(started_at DESC)");
+  await db.execute("CREATE INDEX IF NOT EXISTS idx_tool_execution_tool_name ON tool_execution_log(tool_name)");
+  await db.execute("CREATE INDEX IF NOT EXISTS idx_tool_execution_task_id ON tool_execution_log(task_id)");
+  await db.execute("CREATE INDEX IF NOT EXISTS idx_tool_execution_trace_id ON tool_execution_log(trace_id)");
+  await db.execute(`CREATE TABLE IF NOT EXISTS agent_task (
+    id TEXT PRIMARY KEY, conversation_id TEXT, request TEXT NOT NULL, status TEXT NOT NULL,
+    plan_json TEXT NOT NULL DEFAULT '[]', trace_id TEXT NOT NULL, current_step_index INTEGER,
+    result_json TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  )`);
+  await db.execute("CREATE INDEX IF NOT EXISTS idx_agent_task_status_updated ON agent_task(status, updated_at)");
+  await db.execute("CREATE INDEX IF NOT EXISTS idx_agent_task_conversation ON agent_task(conversation_id, updated_at)");
+  await db.execute(`CREATE TABLE IF NOT EXISTS agent_task_step (
+    id TEXT PRIMARY KEY, task_id TEXT NOT NULL, sequence INTEGER NOT NULL, title TEXT NOT NULL,
+    tool_name TEXT, args_json TEXT, status TEXT NOT NULL, requires_confirmation INTEGER NOT NULL DEFAULT 0,
+    idempotency_key TEXT, result_json TEXT, error TEXT, started_at INTEGER, finished_at INTEGER,
+    UNIQUE(task_id, sequence)
+  )`);
+  await db.execute("CREATE INDEX IF NOT EXISTS idx_agent_task_step_task_sequence ON agent_task_step(task_id, sequence)");
+  await db.execute("CREATE INDEX IF NOT EXISTS idx_agent_task_step_idempotency ON agent_task_step(idempotency_key)");
+  await db.execute(`CREATE TABLE IF NOT EXISTS agent_task_attempt (
+    id TEXT PRIMARY KEY, task_id TEXT NOT NULL, step_id TEXT, trace_id TEXT NOT NULL, tool_name TEXT,
+    args_json TEXT, status TEXT NOT NULL, result_preview TEXT, error TEXT, started_at INTEGER NOT NULL, finished_at INTEGER
+  )`);
+  await db.execute("CREATE INDEX IF NOT EXISTS idx_agent_task_attempt_task ON agent_task_attempt(task_id, started_at)");
+  await db.execute("CREATE INDEX IF NOT EXISTS idx_agent_task_attempt_trace ON agent_task_attempt(trace_id)");
+  await db.execute(`CREATE TABLE IF NOT EXISTS agent_task_confirmation (
+    id TEXT PRIMARY KEY, task_id TEXT NOT NULL, step_id TEXT NOT NULL, trace_id TEXT NOT NULL,
+    decision TEXT NOT NULL, preview TEXT NOT NULL, requested_at INTEGER NOT NULL, decided_at INTEGER
+  )`);
+  await db.execute("CREATE INDEX IF NOT EXISTS idx_agent_task_confirmation_task ON agent_task_confirmation(task_id, requested_at)");
+  await db.execute("CREATE INDEX IF NOT EXISTS idx_agent_task_confirmation_pending ON agent_task_confirmation(decision, requested_at)");
+}
+
 export interface IdentityProfileMemory {
   name: string;
   identity: string;
@@ -35,6 +75,7 @@ export async function getDb(): Promise<Database> {
   if (!dbInstance) {
     // 这里会自动连接并执行我们在 Rust 端定义的 Migration（建表）
     dbInstance = await Database.load("sqlite:janet_memory.db");
+    await ensureTaskRuntimeSchema(dbInstance);
   }
   return dbInstance;
 }
@@ -374,6 +415,55 @@ export async function getRecentConversationSummaries(limit: number = 10): Promis
   const db = await getDb();
   return await db.select<ConversationSummaryRecord[]>(
     "SELECT * FROM conversation_summaries ORDER BY end_time DESC LIMIT $1",
+    [limit]
+  );
+}
+
+// ================== Tool Execution Log ==================
+export interface ToolExecutionLogRecord {
+  id: string;
+  tool_name: string;
+  source: string;
+  risk: string;
+  status: string;
+  args_json: string;
+  result_preview: string | null;
+  error: string | null;
+  conversation_id: string | null;
+  task_id: string | null;
+  trace_id: string;
+  started_at: number;
+  finished_at: number;
+}
+
+export async function addToolExecutionLog(log: ToolExecutionLogRecord): Promise<void> {
+  const db = await getDb();
+  await db.execute(
+    `INSERT INTO tool_execution_log
+      (id, tool_name, source, risk, status, args_json, result_preview, error, conversation_id, task_id, trace_id, started_at, finished_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    [
+      log.id,
+      log.tool_name,
+      log.source,
+      log.risk,
+      log.status,
+      log.args_json,
+      log.result_preview,
+      log.error,
+      log.conversation_id,
+      log.task_id,
+      log.trace_id,
+      log.started_at,
+      log.finished_at,
+    ]
+  );
+}
+
+export async function getRecentToolExecutionLogs(limit: number = 50): Promise<ToolExecutionLogRecord[]> {
+  const db = await getDb();
+  return await db.select<ToolExecutionLogRecord[]>(
+    "SELECT * FROM tool_execution_log ORDER BY started_at DESC LIMIT $1",
     [limit]
   );
 }

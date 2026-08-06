@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { APIConfig } from "@/services/api/types";
 import { PROVIDER_CONFIGS, getModelsByProvider } from "@/services/api/providers";
+import { loadApiKeyCredential, saveApiKeyCredential } from "@/services/credentialStore";
 
 interface ModelRoute {
   provider: string;
@@ -36,8 +37,9 @@ interface SettingsState {
   desktopPetEnabled: boolean;
 
   userCityOverride: string;
+  authorizedWorkspacePath: string;
 
-  setApiKey: (provider: string, apiKey: string) => void;
+  setApiKey: (provider: string, apiKey: string) => Promise<void>;
   setBaseUrl: (provider: string, baseUrl: string) => void;
   setActiveProvider: (provider: string) => void;
   setActiveModel: (model: string) => void;
@@ -58,8 +60,41 @@ interface SettingsState {
   setWanxApiKey: (key: string) => void;
   setDesktopPetEnabled: (enabled: boolean) => void;
   setUserCityOverride: (city: string) => void;
+  setAuthorizedWorkspacePath: (path: string) => void;
+  hydrateSecrets: () => Promise<void>;
   getActiveConfig: () => APIConfig | null;
 }
+
+function purgePersistedSecrets(): void {
+  if (typeof window === "undefined") return;
+
+  try {
+    const raw = window.localStorage.getItem("janet-settings");
+    if (!raw) return;
+
+    const parsed = JSON.parse(raw);
+    const state = parsed?.state;
+    if (!state || typeof state !== "object") return;
+
+    if (state.apiConfigs && typeof state.apiConfigs === "object") {
+      state.apiConfigs = Object.fromEntries(
+        Object.entries(state.apiConfigs).map(([provider, config]) => [
+          provider,
+          { ...(config as APIConfig), apiKey: "" },
+        ])
+      );
+    }
+    state.telegramBotEnabled = false;
+    state.telegramBotToken = "";
+    state.visionApiKey = "";
+    state.wanxApiKey = "";
+    window.localStorage.setItem("janet-settings", JSON.stringify(parsed));
+  } catch (error) {
+    console.warn("[Settings] 清理旧版明文凭据失败:", error);
+  }
+}
+
+purgePersistedSecrets();
 
 export const useSettingsStore = create<SettingsState>()(
   persist(
@@ -99,13 +134,14 @@ export const useSettingsStore = create<SettingsState>()(
       visionApiUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
       visionModel: "qwen-vl-max",
 
-      wanxApiKey: "sk-2686345afd36475da5f5dd5ffba4027e",
+      wanxApiKey: "",
 
       desktopPetEnabled: false,
 
       userCityOverride: "",
+      authorizedWorkspacePath: "",
 
-      setApiKey: (provider, apiKey) =>
+      setApiKey: async (provider, apiKey) => {
         set((state) => {
           const config = PROVIDER_CONFIGS[provider];
           return {
@@ -119,7 +155,9 @@ export const useSettingsStore = create<SettingsState>()(
               },
             },
           };
-        }),
+        });
+        await saveApiKeyCredential(provider, apiKey);
+      },
 
       setBaseUrl: (provider, baseUrl) =>
         set((state) => ({
@@ -178,6 +216,34 @@ export const useSettingsStore = create<SettingsState>()(
       setDesktopPetEnabled: (enabled) => set({ desktopPetEnabled: enabled }),
 
       setUserCityOverride: (city) => set({ userCityOverride: city }),
+      setAuthorizedWorkspacePath: (path) => set({ authorizedWorkspacePath: path }),
+
+      hydrateSecrets: async () => {
+        const providers = Object.keys(PROVIDER_CONFIGS);
+        const entries = await Promise.all(
+          providers.map(async (provider) => {
+            try {
+              return [provider, await loadApiKeyCredential(provider)] as const;
+            } catch (error) {
+              console.warn(`[Settings] Failed to load credential for ${provider}:`, error);
+              return [provider, null] as const;
+            }
+          })
+        );
+        set((state) => ({
+          apiConfigs: entries.reduce((configs, [provider, apiKey]) => {
+            if (apiKey) {
+              configs[provider] = {
+                provider,
+                apiKey,
+                baseUrl: state.apiConfigs[provider]?.baseUrl || PROVIDER_CONFIGS[provider]?.baseUrl,
+                models: state.apiConfigs[provider]?.models || getModelsByProvider(provider),
+              };
+            }
+            return configs;
+          }, { ...state.apiConfigs } as Record<string, APIConfig>),
+        }));
+      },
 
       getActiveConfig: () => {
         const state = get();
@@ -200,6 +266,40 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: "janet-settings",
+      partialize: (state) => ({
+        ...state,
+        apiConfigs: Object.fromEntries(
+          Object.entries(state.apiConfigs).map(([provider, config]) => [
+            provider,
+            { ...config, apiKey: "" },
+          ])
+        ),
+        telegramBotEnabled: false,
+        telegramBotToken: "",
+        visionApiKey: "",
+        wanxApiKey: "",
+      }),
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState || {}) as Partial<SettingsState>;
+        const persistedConfigs = persisted.apiConfigs || {};
+        return {
+          ...currentState,
+          ...persisted,
+          apiConfigs: Object.fromEntries(
+            Object.entries({
+              ...currentState.apiConfigs,
+              ...persistedConfigs,
+            }).map(([provider, config]) => [
+              provider,
+              { ...config, apiKey: "" },
+            ])
+          ),
+          telegramBotEnabled: false,
+          telegramBotToken: "",
+          visionApiKey: "",
+          wanxApiKey: "",
+        };
+      },
     }
   )
 );

@@ -45,7 +45,10 @@
         { "url": "https://api.open-meteo.com/**" },
         { "url": "https://api.github.com/**" },
         { "url": "https://www.qbitai.com/**" },
-        { "url": "https://www.tmtpost.com/**" }
+        { "url": "https://www.tmtpost.com/**" },
+        { "url": "https://api.duckduckgo.com/**" },
+        { "url": "https://geocoding-api.open-meteo.com/**" },
+        { "url": "https://api.open-meteo.com/**" }
       ]
     },
     "fs:default",
@@ -79,6 +82,8 @@
     },
     "global-shortcut:allow-register",
     "global-shortcut:allow-unregister",
-    "global-shortcut:allow-is-registered"
+    "global-shortcut:allow-is-registered",
+    "dialog:default",
+    "dialog:allow-ask"
   ]
 }

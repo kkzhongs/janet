@@ -9,6 +9,7 @@ import SkillsPage from "./pages/SkillsPage";
 import ScheduledTasksPage from "./pages/ScheduledTasksPage";
 import SchedulePage from "./pages/SchedulePage";
 import SettingsPage from "./pages/SettingsPage";
+import AgentTasksPage from "./pages/AgentTasksPage";
 import { executeCatchUp } from "./engine/dayScriptEngine";
 import { startTelegramPolling, stopTelegramPolling } from "./services/telegramBridge";
 import { startTaskTimer, stopTaskTimer } from "./services/taskManager";
@@ -21,6 +22,8 @@ import {
 
 import { useChatStore, initChatStore } from "./stores/chatStore";
 import { useSettingsStore } from "./stores/settingsStore";
+import { recoverAgentTasksAfterRestart } from "./runtime/task";
+import { restoreAuthorizedWorkspace } from "./runtime/workspace";
 
 function getDateStr(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
@@ -54,6 +57,7 @@ function MainShell() {
         <Route path="/skills/tasks" element={<ScheduledTasksPage />} />
         <Route path="/skills/schedule" element={<SchedulePage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/agent-tasks" element={<AgentTasksPage />} />
       </Routes>
     </Layout>
   );
@@ -63,7 +67,10 @@ function App() {
   const currentDateRef = useRef(getDateStr(new Date()));
 
   useEffect(() => {
-    initChatStore().then(() => {
+    initChatStore().then(async () => {
+      await useSettingsStore.getState().hydrateSecrets();
+      await restoreAuthorizedWorkspace().catch(console.warn);
+      await recoverAgentTasksAfterRestart().catch(console.error);
       executeCatchUp().then(() => {
         generateMissingDiaries().catch(console.error);
       });
