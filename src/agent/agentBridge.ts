@@ -63,12 +63,6 @@ export interface FileEntry {
   is_dir: boolean;
 }
 
-export interface ExecResult {
-  stdout: string;
-  stderr: string;
-  exit_code: number;
-}
-
 export interface ProcessEntry {
   name: string;
   pid: number;
@@ -113,9 +107,6 @@ export const agentBridge = {
 
   /** POST /write/draft creates a new file and refuses to overwrite one. */
   writeDraft: (path: string, content: string) => post<string>("/write/draft", { path, content }),
-
-  /** POST /exec {cmd} */
-  exec: (cmd: string) => post<ExecResult>("/exec", { cmd }),
 
   // ============================================================
   // 文件系统增强

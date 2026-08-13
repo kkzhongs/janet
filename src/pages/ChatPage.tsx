@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Send, Plus, Image, MapPin, X, CloudSun, RefreshCw, Wrench, ChevronDown, ChevronRight } from "lucide-react";
+import { Send, Plus, Image, MapPin, X, CloudSun, RefreshCw, Wrench, ChevronDown, ChevronRight, Volume2, Square, RotateCcw } from "lucide-react";
 import { usePersonaStore } from "@/stores/personaStore";
 import { useChatStore } from "@/stores/chatStore";
 import { lifeEngine } from "@/engine/lifeEngine";
@@ -11,6 +11,8 @@ import { useWeatherStore } from "@/stores/weatherStore";
 import { getWeatherDisplayText } from "@/services/weatherService";
 import { emitPetEvent } from "@/runtime/pet/petEventBus";
 import { useNavigate } from "react-router-dom";
+import { speak, stopVoice, voiceConfigFromSettings } from "@/services/voiceService";
+import { useSettingsStore } from "@/stores/settingsStore";
 
 export default function ChatPage() {
   const navigate = useNavigate();
@@ -20,18 +22,48 @@ export default function ChatPage() {
   const [pendingImage, setPendingImage] = useState<{ blobUrl: string; file: File } | null>(null);
   const [weatherRefreshing, setWeatherRefreshing] = useState(false);
   const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set());
+  const [voiceError, setVoiceError] = useState("");
+  const [voicePending, setVoicePending] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const voicePendingRef = useRef(false);
+  const voiceOperationRef = useRef(0);
 
   const { lifeState, profile, userRelation, updateUserRelation } = usePersonaStore();
   const { conversations, activeConversationId, createConversation, setActiveConversation, sendMessage, isLoading, streamingContent } = useChatStore();
   const { generateMomentFromEvent } = useSocialStore();
   const weatherStore = useWeatherStore();
+  const voiceSettings = useSettingsStore((state) => state);
   const localWeather = useWeatherStore((s) => s.localWeather);
   const shanghaiWeather = useWeatherStore((s) => s.shanghaiWeather);
 
   const activeConv = conversations.find((c) => c.id === activeConversationId);
   const messages = activeConv?.messages || [];
+
+  const playVoice = async (text: string) => {
+    if (voicePendingRef.current) return;
+    const operation = ++voiceOperationRef.current;
+    voicePendingRef.current = true;
+    setVoicePending(true);
+    setVoiceError("");
+    try {
+      await speak(text, voiceConfigFromSettings(voiceSettings));
+    } catch (error) {
+      setVoiceError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (operation === voiceOperationRef.current) {
+        voicePendingRef.current = false;
+        setVoicePending(false);
+      }
+    }
+  };
+
+  const cancelVoice = () => {
+    voiceOperationRef.current += 1;
+    stopVoice();
+    voicePendingRef.current = false;
+    setVoicePending(false);
+  };
 
   useEffect(() => {
     lifeEngine.start();
@@ -329,9 +361,7 @@ export default function ChatPage() {
               <div className="w-10 h-10 rounded-full overflow-hidden">
                 <img src="/assets/Janet头像.png" className="w-full h-full object-cover" />
               </div>
-              <div className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${
-                lifeState.energy > 50 ? "bg-green-400" : lifeState.energy > 20 ? "bg-yellow-400" : "bg-red-400"
-              }`} />
+              <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white bg-green-400" />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -346,7 +376,6 @@ export default function ChatPage() {
                 <span>·</span>
                 <span>{lifeState.currentActivity}</span>
                 <span>·</span>
-                <span>能量{lifeState.energy}%</span>
               </div>
             </div>
           </div>
@@ -534,6 +563,14 @@ export default function ChatPage() {
                         >
                           <MarkdownRenderer content={block.content} />
                         </div>
+                        {!isUser && blockIndex === blocks.length - 1 && (
+                          <div className="flex gap-1 mt-1">
+                            <button onClick={() => playVoice(msg.content)} disabled={voicePending} title={voicePending ? "正在生成语音" : "播放此回复"} className="p-1 text-gray-400 hover:text-janet-600 disabled:cursor-wait disabled:opacity-50"><Volume2 size={14} /></button>
+                            <button onClick={cancelVoice} title="停止朗读" className="p-1 text-gray-400 hover:text-red-500"><Square size={13} /></button>
+                            <button onClick={() => playVoice(msg.content)} disabled={voicePending} title={voicePending ? "正在生成语音" : "重新播放"} className="p-1 text-gray-400 hover:text-janet-600 disabled:cursor-wait disabled:opacity-50"><RotateCcw size={14} /></button>
+                            {voicePending && <span className="text-xs text-gray-400 self-center">正在生成语音…</span>}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -541,6 +578,12 @@ export default function ChatPage() {
               </div>
             );
           })}
+
+          {voiceError && (
+            <div className="mx-11 px-3 py-2 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg">
+              语音朗读失败：{voiceError}
+            </div>
+          )}
 
           {/* 思考中提示 */}
           {showThinking && (

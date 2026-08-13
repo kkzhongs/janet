@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { OUTFIT_LABELS, type Outfit } from "./petConfig";
+import { PET_MENU_LABELS } from "./petLines";
 
 interface PetContextMenuProps {
   x: number;
@@ -11,25 +12,31 @@ interface PetContextMenuProps {
 }
 
 interface MenuItem {
-  key: string;
+  key: "work" | "feed" | "sleep" | "change" | "hide";
   label: string;
   isParent?: boolean;
 }
 
 const mainItems: MenuItem[] = [
-  { key: "work", label: "工作" },
-  { key: "feed", label: "吃饭" },
-  { key: "sleep", label: "睡觉" },
-  { key: "change", label: "换装", isParent: true },
-  { key: "hide", label: "隐藏" },
+  { key: "work", label: PET_MENU_LABELS.work },
+  { key: "feed", label: PET_MENU_LABELS.feed },
+  { key: "sleep", label: PET_MENU_LABELS.sleep },
+  { key: "change", label: PET_MENU_LABELS.change, isParent: true },
+  { key: "hide", label: PET_MENU_LABELS.hide },
 ];
 
-const outfitOptions: { key: Outfit; label: string }[] = (Object.keys(OUTFIT_LABELS) as Outfit[]).map((k) => ({
-  key: k,
-  label: OUTFIT_LABELS[k],
+const outfitOptions = (Object.keys(OUTFIT_LABELS) as Outfit[]).map((key) => ({
+  key,
+  label: OUTFIT_LABELS[key],
 }));
 
-export default function PetContextMenu({ x, y, onAction, onChangeOutfit, onClose }: PetContextMenuProps) {
+export default function PetContextMenu({
+  x,
+  y,
+  onAction,
+  onChangeOutfit,
+  onClose,
+}: PetContextMenuProps) {
   const [submenuOpen, setSubmenuOpen] = useState(false);
 
   const menuX = Math.max(8, Math.min(x + 60, window.innerWidth - 260));
@@ -78,35 +85,10 @@ export default function PetContextMenu({ x, y, onAction, onChangeOutfit, onClose
                 onMouseEnter={() => setSubmenuOpen(true)}
                 onMouseLeave={() => setSubmenuOpen(false)}
               >
-                <button
-                  style={{
-                    width: "100%",
-                    padding: "8px 12px",
-                    textAlign: "left",
-                    fontSize: 14,
-                    color: "rgba(255,255,255,0.9)",
-                    background: "transparent",
-                    border: "none",
-                    cursor: "pointer",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    transition: "background 0.15s",
-                  }}
-                  onMouseEnter={(e) => {
-                    (e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.1)";
-                  }}
-                  onMouseLeave={(e) => {
-                    (e.currentTarget as HTMLElement).style.background = "transparent";
-                  }}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                  }}
-                >
+                <MenuButton onMouseDownOnly>
                   <span>{item.label}</span>
-                  <span style={{ fontSize: 11, opacity: 0.5 }}>▶</span>
-                </button>
+                  <span style={{ fontSize: 11, opacity: 0.5 }}>›</span>
+                </MenuButton>
                 {submenuOpen && (
                   <div
                     style={{
@@ -126,30 +108,9 @@ export default function PetContextMenu({ x, y, onAction, onChangeOutfit, onClose
                     onMouseLeave={() => setSubmenuOpen(false)}
                   >
                     {outfitOptions.map((opt) => (
-                      <button
+                      <MenuButton
                         key={opt.key}
-                        style={{
-                          width: "100%",
-                          padding: "8px 12px",
-                          textAlign: "left",
-                          fontSize: 14,
-                          color: "rgba(255,255,255,0.9)",
-                          background: "transparent",
-                          border: "none",
-                          cursor: "pointer",
-                          whiteSpace: "nowrap",
-                          transition: "background 0.15s",
-                        }}
-                        onMouseEnter={(e) => {
-                          (e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.1)";
-                        }}
-                        onMouseLeave={(e) => {
-                          (e.currentTarget as HTMLElement).style.background = "transparent";
-                        }}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                        }}
+                        nowrap
                         onMouseUp={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
@@ -158,7 +119,7 @@ export default function PetContextMenu({ x, y, onAction, onChangeOutfit, onClose
                         }}
                       >
                         {opt.label}
-                      </button>
+                      </MenuButton>
                     ))}
                   </div>
                 )}
@@ -167,29 +128,8 @@ export default function PetContextMenu({ x, y, onAction, onChangeOutfit, onClose
           }
 
           return (
-            <button
+            <MenuButton
               key={item.key}
-              style={{
-                width: "100%",
-                padding: "8px 12px",
-                textAlign: "left",
-                fontSize: 14,
-                color: "rgba(255,255,255,0.9)",
-                background: "transparent",
-                border: "none",
-                cursor: "pointer",
-                transition: "background 0.15s",
-              }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.1)";
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLElement).style.background = "transparent";
-              }}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-              }}
               onMouseUp={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -198,11 +138,53 @@ export default function PetContextMenu({ x, y, onAction, onChangeOutfit, onClose
               }}
             >
               {item.label}
-            </button>
+            </MenuButton>
           );
         })}
       </div>
     </>,
     document.body,
+  );
+}
+
+interface MenuButtonProps {
+  children: React.ReactNode;
+  nowrap?: boolean;
+  onMouseDownOnly?: boolean;
+  onMouseUp?: React.MouseEventHandler<HTMLButtonElement>;
+}
+
+function MenuButton({ children, nowrap, onMouseDownOnly, onMouseUp }: MenuButtonProps) {
+  return (
+    <button
+      style={{
+        width: "100%",
+        padding: "8px 12px",
+        textAlign: "left",
+        fontSize: 14,
+        color: "rgba(255,255,255,0.9)",
+        background: "transparent",
+        border: "none",
+        cursor: "pointer",
+        whiteSpace: nowrap ? "nowrap" : undefined,
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        transition: "background 0.15s",
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.background = "rgba(255,255,255,0.1)";
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.background = "transparent";
+      }}
+      onMouseDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onMouseUp={onMouseDownOnly ? undefined : onMouseUp}
+    >
+      {children}
+    </button>
   );
 }

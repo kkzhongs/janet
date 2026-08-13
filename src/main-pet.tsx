@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import PetApp from "./components/DesktopPet/PetApp";
+import PetPreviewApp, { shouldRenderPetPreview } from "./components/DesktopPet/PetPreviewApp";
 
 function renderError(message: string) {
   const root = document.getElementById("root");
@@ -33,9 +34,11 @@ window.addEventListener("unhandledrejection", (event) => {
 });
 
 try {
+  const App = shouldRenderPetPreview() ? PetPreviewApp : PetApp;
+
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
-      <PetApp />
+      <App />
     </React.StrictMode>
   );
 } catch (error) {

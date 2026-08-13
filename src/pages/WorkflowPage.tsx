@@ -12,6 +12,8 @@ import {
   CheckCircle,
 } from "lucide-react";
 import { useWorkflowStore, WorkflowNode } from "@/stores/workflowStore";
+import { runReadOnlyWorkflow, type WorkflowRunResult } from "@/runtime/workflow/executor";
+import { useNavigate } from "react-router-dom";
 
 const nodeTypes = [
   { type: "trigger", icon: Zap, label: "触发器", color: "bg-yellow-100 text-yellow-700" },
@@ -22,24 +24,36 @@ const nodeTypes = [
 ];
 
 export default function WorkflowPage() {
+  const navigate = useNavigate();
   const { workflows, createWorkflow, deleteWorkflow, toggleWorkflow } =
     useWorkflowStore();
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newWorkflowName, setNewWorkflowName] = useState("");
   const [newWorkflowDesc, setNewWorkflowDesc] = useState("");
+  const [newWorkflowTemplate, setNewWorkflowTemplate] = useState<"system_info" | "draft_confirmation">("system_info");
   const [selectedWorkflow, setSelectedWorkflow] = useState<string | null>(null);
+  const [runResult, setRunResult] = useState<WorkflowRunResult | null>(null);
+  const [running, setRunning] = useState(false);
 
   const handleCreateWorkflow = () => {
     if (!newWorkflowName.trim()) return;
-    const id = createWorkflow(newWorkflowName, newWorkflowDesc);
+    const id = createWorkflow(newWorkflowName, newWorkflowDesc, newWorkflowTemplate);
     setShowCreateModal(false);
     setNewWorkflowName("");
     setNewWorkflowDesc("");
+    setNewWorkflowTemplate("system_info");
     setSelectedWorkflow(id);
   };
 
   const currentWorkflow = workflows.find((w) => w.id === selectedWorkflow);
+
+  const runWorkflow = async () => {
+    if (!currentWorkflow) return;
+    setRunning(true); setRunResult(null);
+    try { setRunResult(await runReadOnlyWorkflow(currentWorkflow)); }
+    finally { setRunning(false); }
+  };
 
   return (
     <div className="flex flex-col h-full">
@@ -136,6 +150,9 @@ export default function WorkflowPage() {
                   </button>
                 </div>
                 <div className="flex items-center gap-2">
+                  <button onClick={runWorkflow} disabled={running || !currentWorkflow.active} className="flex items-center gap-1 px-2 py-1 text-xs rounded-lg bg-janet-500 text-white disabled:opacity-50">
+                    <Play size={12} /> {running ? "执行中" : "立即执行"}
+                  </button>
                   <button
                     onClick={() => deleteWorkflow(currentWorkflow.id)}
                     className="p-1.5 hover:bg-red-50 text-red-500 rounded-lg transition-colors"
@@ -147,6 +164,11 @@ export default function WorkflowPage() {
 
               {/* 画布区域 */}
               <div className="flex-1 relative overflow-auto p-6">
+                {runResult && <div className={`mb-3 p-3 rounded-lg text-sm ${runResult.status === "succeeded" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
+                  <div className="font-medium">执行结果：{runResult.status}</div>
+                  {runResult.steps.map((step) => <div key={step.nodeId}>{step.label} · {step.status} · {step.detail}</div>)}
+                  {runResult.confirmationTaskId && <button onClick={() => navigate("/agent-tasks")} className="mt-2 rounded bg-amber-600 px-2 py-1 text-xs text-white">打开智能体任务并确认</button>}
+                </div>}
                 <div className="min-w-[600px] min-h-[400px] bg-white rounded-xl border border-gray-200 relative">
                   {/* 节点工具栏 */}
                   <div className="absolute top-4 left-4 flex flex-col gap-2">
@@ -232,6 +254,22 @@ export default function WorkflowPage() {
               新建工作流
             </h2>
             <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  模板
+                </label>
+                <select
+                  value={newWorkflowTemplate}
+                  onChange={(event) => setNewWorkflowTemplate(event.target.value as "system_info" | "draft_confirmation")}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-janet-400"
+                >
+                  <option value="system_info">只读示例：查看系统信息</option>
+                  <option value="draft_confirmation">受控写入示例：创建草稿并等待确认</option>
+                </select>
+                <p className="mt-1 text-xs text-gray-500">
+                  草稿会在已授权工作区内创建；执行后必须到“智能体任务”页确认，工作流不会直接写入文件。
+                </p>
+              </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   名称

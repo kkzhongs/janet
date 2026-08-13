@@ -7,7 +7,6 @@ import {
   getDistinctEventDates,
   getEventsByDate,
   upsertDiaryEntry,
-  upsertUserMemory,
 } from "@/services/db";
 import { useDayScriptStore } from "@/stores/dayScriptStore";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -251,10 +250,6 @@ export async function generateDiaryForDate(date: string, allowOverwrite = false)
   };
 
   await upsertDiaryEntry(entry);
-
-  if (payload.interaction_summary) {
-    await upsertUserMemory(`daily_interaction_${date}`, payload.interaction_summary, "daily_interaction");
-  }
 
   return entry;
 }

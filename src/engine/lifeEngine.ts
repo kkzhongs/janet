@@ -14,8 +14,6 @@ interface EventTemplate {
     weather?: string[];
     minMood?: number;
     maxMood?: number;
-    minEnergy?: number;
-    maxEnergy?: number;
   };
 }
 
@@ -28,8 +26,8 @@ const WORK_EVENTS: EventTemplate[] = [
   { content: "帮老板处理了一个棘手的问题，松了口气", type: "work", moodImpact: 3 },
   { content: "今天行程排得满满的，但都顺利完成了", type: "work", moodImpact: 3 },
   { content: "在整理项目资料，发现了一些需要跟进的事项", type: "work", moodImpact: 0 },
-  { content: "下午有点犯困，冲了杯咖啡提提神", type: "work", moodImpact: 1, conditions: { minHour: 14, maxHour: 16, maxEnergy: 40 } },
-  { content: "下午状态超好，一口气处理了好多事", type: "work", moodImpact: 4, conditions: { minHour: 14, maxHour: 17, minMood: 5, minEnergy: 50 } },
+  { content: "下午有点犯困，冲了杯咖啡提提神", type: "work", moodImpact: 1, conditions: { minHour: 14, maxHour: 16 } },
+  { content: "下午状态超好，一口气处理了好多事", type: "work", moodImpact: 4, conditions: { minHour: 14, maxHour: 17, minMood: 5 } },
   { content: "下午效率不太高，有点烦躁", type: "work", moodImpact: -2, conditions: { minHour: 14, maxHour: 17, maxMood: -2 } },
 ];
 
@@ -42,11 +40,11 @@ const LIFE_EVENTS: EventTemplate[] = [
   { content: "快递到了，是期待很久的画材", type: "life", moodImpact: 3 },
   { content: "今天天气真好，出门拍了好多照片", type: "life", moodImpact: 3, conditions: { minMood: 0 } },
   { content: "下雨天，窝在家里看书", type: "life", moodImpact: 1, conditions: { weather: ["rain"] } },
-  { content: "昨晚没睡好，早上有点迷糊...", type: "life", moodImpact: -1, conditions: { minHour: 6, maxHour: 9, maxEnergy: 35 } },
+  { content: "昨晚没睡好，早上有点迷糊...", type: "life", moodImpact: -1, conditions: { minHour: 6, maxHour: 9 } },
   { content: "周末睡到自然醒，慢悠悠做了杯手冲，太幸福了", type: "life", moodImpact: 4, conditions: { minHour: 7, maxHour: 10, weekendOnly: true, minMood: 3 } },
-  { content: "好困...趁午休趴了一会儿，精神多了", type: "life", moodImpact: 2, conditions: { minHour: 12, maxHour: 14, maxEnergy: 35 } },
-  { content: "发现附近新开了家轻食店，试了一下还不错", type: "life", moodImpact: 3, conditions: { minHour: 11, maxHour: 13, minMood: 5, minEnergy: 50 } },
-  { content: "今天太累了，直接回家躺沙发上不想动了", type: "life", moodImpact: -1, conditions: { minHour: 17, maxHour: 20, maxEnergy: 25 } },
+  { content: "好困...趁午休趴了一会儿，精神多了", type: "life", moodImpact: 2, conditions: { minHour: 12, maxHour: 14 } },
+  { content: "发现附近新开了家轻食店，试了一下还不错", type: "life", moodImpact: 3, conditions: { minHour: 11, maxHour: 13, minMood: 5 } },
+  { content: "今天太累了，直接回家躺沙发上不想动了", type: "life", moodImpact: -1, conditions: { minHour: 17, maxHour: 20 } },
   { content: "吃完晚饭泡了杯茶，窝在沙发上追剧", type: "life", moodImpact: 2, conditions: { minHour: 19, maxHour: 22, minMood: 0 } },
   { content: "护肤时间，敷面膜刷手机，顺便看看明天要做什么", type: "life", moodImpact: 1, conditions: { minHour: 21, maxHour: 23 } },
 ];
@@ -77,7 +75,7 @@ const EMOTION_EVENTS: EventTemplate[] = [
   { content: "早上起来想到今天要做的事，有点小期待", type: "emotion", moodImpact: 3, conditions: { minHour: 6, maxHour: 9, minMood: 3 } },
   { content: "晚上一个人待着，翻手机看到你的消息，有点想你", type: "emotion", moodImpact: -1, conditions: { minHour: 21, maxHour: 23, maxMood: 0 } },
   { content: "今天过得还不错，洗完澡窝在被窝里特别满足", type: "emotion", moodImpact: 3, conditions: { minHour: 21, maxHour: 23, minMood: 3 } },
-  { content: "在阳台上站了一会儿，吹吹晚风，很舒服", type: "emotion", moodImpact: 2, conditions: { minHour: 19, maxHour: 22, minMood: 0, minEnergy: 30 } },
+  { content: "在阳台上站了一会儿，吹吹晚风，很舒服", type: "emotion", moodImpact: 2, conditions: { minHour: 19, maxHour: 22, minMood: 0 } },
 ];
 
 const FITNESS_EVENTS: EventTemplate[] = [
@@ -194,12 +192,7 @@ export class LifeEngine {
       store.updateLifeState({ currentActivity: currentSlot.activity });
     }
 
-    // 2. 能量自然变化
-    const energyChange = this.calculateEnergyChange(hour);
-    const newEnergy = Math.max(0, Math.min(100, store.lifeState.energy + energyChange));
-    store.updateLifeState({ energy: newEnergy });
-
-    // 3. 情绪自然衰减/恢复
+    // 2. 情绪自然衰减/恢复
     const moodDecay = this.calculateMoodDecay(hour);
     if (moodDecay !== 0) {
       const newMood = store.lifeState.mood.value + moodDecay;
@@ -242,32 +235,14 @@ export class LifeEngine {
     }
   }
 
-  private calculateEnergyChange(hour: number): number {
-    // 早晨慢慢恢复，下午下降，深夜急剧下降
-    if (hour >= 6 && hour <= 10) return 5;
-    if (hour >= 11 && hour <= 14) return 0;
-    if (hour >= 15 && hour <= 19) return -3;
-    if (hour >= 20 && hour <= 23) return -5;
-    return -8; // 凌晨
-  }
-
   private calculateMoodDecay(hour: number): number {
     const store = usePersonaStore.getState();
     const currentMood = store.lifeState.mood.value;
-    const currentEnergy = store.lifeState.energy;
 
     // 情绪会向中性回归
     let decay = 0;
     if (currentMood > 3) decay = -0.5;
     if (currentMood < -3) decay = 0.5;
-
-    // 能量影响情绪：低能量时更容易情绪低落
-    if (currentEnergy < 30 && currentMood > 0) {
-      decay -= 1; // 高情绪时低能量会加速回落
-    }
-    if (currentEnergy < 20 && currentMood > -3) {
-      decay -= 1; // 能量极低时情绪更容易变差
-    }
 
     // 特殊时间点
     if (hour === 9 && isWeekend()) decay += 1; // 周末早上开心
@@ -293,7 +268,6 @@ export class LifeEngine {
     const hour = getCurrentHour();
     const isWeekendDay = isWeekend();
     const currentMood = store.lifeState.mood.value;
-    const currentEnergy = store.lifeState.energy;
 
     const validEvents = ALL_EVENTS.filter((e) => {
       if (!e.conditions) return true;
@@ -304,8 +278,6 @@ export class LifeEngine {
       if (c.weekendOnly && !isWeekendDay) return false;
       if (c.minMood !== undefined && currentMood < c.minMood) return false;
       if (c.maxMood !== undefined && currentMood > c.maxMood) return false;
-      if (c.minEnergy !== undefined && currentEnergy < c.minEnergy) return false;
-      if (c.maxEnergy !== undefined && currentEnergy > c.maxEnergy) return false;
       return true;
     });
 
@@ -314,8 +286,7 @@ export class LifeEngine {
     const weightedPool: EventTemplate[] = [];
     for (const evt of validEvents) {
       const hasStateConditions = evt.conditions && (
-        evt.conditions.minMood !== undefined || evt.conditions.maxMood !== undefined ||
-        evt.conditions.minEnergy !== undefined || evt.conditions.maxEnergy !== undefined
+        evt.conditions.minMood !== undefined || evt.conditions.maxMood !== undefined
       );
       const weight = hasStateConditions ? 3 : 1;
       for (let i = 0; i < weight; i++) {
@@ -384,14 +355,13 @@ export class LifeEngine {
   static getEmotionLevel(): string {
     const store = usePersonaStore.getState();
     const mood = store.lifeState.mood.value;
-    const energy = store.lifeState.energy;
 
-    if (mood >= 8 && energy >= 60) return "超开心且精力充沛";
-    if (mood >= 5 && energy >= 50) return "开心且状态不错";
-    if (mood >= 2 && energy >= 40) return "心情还行";
-    if (mood >= -2 && energy >= 30) return "平静";
-    if (mood >= -5 && energy >= 20) return "有点累但还在坚持";
-    if (mood < -5 || energy < 20) return "需要休息";
+    if (mood >= 8) return "超开心";
+    if (mood >= 5) return "开心且状态不错";
+    if (mood >= 2) return "心情还行";
+    if (mood >= -2) return "平静";
+    if (mood >= -5) return "有点低落";
+    if (mood < -5) return "需要调整";
     return "状态一般";
   }
 
@@ -400,7 +370,7 @@ export class LifeEngine {
     const store = usePersonaStore.getState();
     const { lifeState, profile } = store;
 
-    return `${profile.name}现在${lifeState.currentLocation}，${lifeState.currentActivity}。情绪${lifeState.mood.label}，能量${lifeState.energy}%。`;
+    return `${profile.name}现在${lifeState.currentLocation}，${lifeState.currentActivity}。情绪${lifeState.mood.label}。`;
   }
 }
 

@@ -4,6 +4,10 @@ import { getWeatherDefinition, getWeatherExecute } from "@/services/tools/getWea
 import { searchWebDefinition, searchWebExecute } from "@/services/tools/searchWeb";
 import { registerRuntimeTool } from "./registry";
 import type { RawToolResult, ToolRisk } from "./types";
+import { appendBuiltinMemoryEntry, getBuiltinMemoryDocuments, removeBuiltinMemoryEntry, replaceBuiltinMemoryDocument } from "@/runtime/memory/hermesMemory";
+import { searchArchivedConversations } from "@/runtime/memory/recall";
+import { createScheduleOnce } from "@/services/scheduleManager";
+import { createDailyReportDraft } from "@/services/dailyReport";
 
 const DEFAULT_BRIDGE_TOOL_TIMEOUT_MS = 15_000;
 
@@ -40,6 +44,105 @@ function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
+
+registerRuntimeTool({
+  definition: definition("memory", "管理 Janet 的 Hermes 风格内置记忆。仅记录跨会话仍重要的稳定事实；更新只影响下一次新会话。", {
+    action: { type: "string", description: "get、add_user、add_agent、remove_user、remove_agent、replace_user 或 replace_agent" },
+    content: { type: "string", description: "要添加、删除或替换的内容；add/remove 必须是一条完整记忆" },
+  }, ["action"]),
+  displayName: "管理内置记忆",
+  risk: "write",
+  confirmation: "never",
+  timeoutMs: 5_000,
+  exposures: ["chat", "system"],
+  describe: (args) => `更新内置记忆：${String(args.action)}`,
+  execute: async (args) => {
+    const action = String(args.action || "");
+    if (action === "get") {
+      const { user, agent } = await getBuiltinMemoryDocuments();
+      return { ok: true, data: { user: user.content, userLimit: user.charLimit, agent: agent.content, agentLimit: agent.charLimit } };
+    }
+    const content = String(args.content || "");
+    if (action === "add_user") return { ok: true, data: await appendBuiltinMemoryEntry("USER.md", content) };
+    if (action === "add_agent") return { ok: true, data: await appendBuiltinMemoryEntry("MEMORY.md", content) };
+    if (action === "remove_user") return { ok: true, data: await removeBuiltinMemoryEntry("USER.md", content) };
+    if (action === "remove_agent") return { ok: true, data: await removeBuiltinMemoryEntry("MEMORY.md", content) };
+    if (action === "replace_user") return { ok: true, data: await replaceBuiltinMemoryDocument("USER.md", content) };
+    if (action === "replace_agent") return { ok: true, data: await replaceBuiltinMemoryDocument("MEMORY.md", content) };
+    return { ok: false, error: "action 必须是 get、add_user、add_agent、remove_user、remove_agent、replace_user 或 replace_agent" };
+  },
+  format: formatDefault,
+});
+
+registerRuntimeTool({
+  definition: definition("create_schedule", "创建一个本地日程提醒；相同标题、日期和时间只会创建一次。", {
+    title: { type: "string", description: "日程标题" },
+    date: { type: "string", description: "日期，YYYY-MM-DD" },
+    time: { type: "string", description: "时间，HH:MM" },
+    content: { type: "string", description: "提醒内容" },
+  }, ["title", "date", "time"]),
+  displayName: "创建日程提醒",
+  risk: "write",
+  confirmation: "always",
+  timeoutMs: 5_000,
+  exposures: ["chat", "system"],
+  describe: (args) => `创建日程：${String(args.title)}\n时间：${String(args.date)} ${String(args.time)}\n提醒：${String(args.content || args.title)}`,
+  execute: async (args) => {
+    const outcome = await createScheduleOnce({
+      title: String(args.title || ""), date: String(args.date || ""), time: String(args.time || ""), content: String(args.content || ""),
+    });
+    return { ok: true, data: outcome };
+  },
+  format: (result) => {
+    if (!result.ok) return formatDefault(result);
+    const outcome = result.data as { created: boolean; schedule: { title: string; date: string; time: string } };
+    return outcome.created
+      ? `已创建日程：${outcome.schedule.date} ${outcome.schedule.time} ${outcome.schedule.title}`
+      : `相同日程已存在：${outcome.schedule.date} ${outcome.schedule.time} ${outcome.schedule.title}`;
+  },
+});
+
+registerRuntimeTool({
+  definition: definition("create_daily_report", "根据指定日期的本地已归档聊天和事件创建一份日报草稿；不会覆盖同名文件。", {
+    date: { type: "string", description: "日报日期，YYYY-MM-DD" },
+    path: { type: "string", description: "已授权工作区内的日报草稿绝对路径" },
+  }, ["date", "path"]),
+  displayName: "创建日报草稿",
+  risk: "write",
+  confirmation: "always",
+  timeoutMs: 10_000,
+  exposures: ["chat", "system"],
+  describe: (args) => `创建 ${String(args.date)} 日报草稿\n目标文件：${String(args.path)}\n来源：本地已归档聊天与事件；不会覆盖已有文件`,
+  execute: async (args) => {
+    try {
+      return { ok: true, data: await createDailyReportDraft({ date: String(args.date || ""), path: String(args.path || "") }) };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+  format: (result) => {
+    if (!result.ok) return formatDefault(result);
+    const report = result.data as { path: string; chatCount: number; eventCount: number };
+    return `已创建日报草稿：${report.path}\n来源：${report.chatCount} 条聊天、${report.eventCount} 条事件`;
+  },
+});
+
+registerRuntimeTool({
+  definition: definition("session_search", "在已归档的历史会话中按关键词搜索；只返回相关片段，不会自动加入当前上下文。", {
+    query: { type: "string", description: "要查找的关键词或短语" },
+  }, ["query"]),
+  displayName: "搜索历史会话",
+  risk: "read",
+  timeoutMs: 5_000,
+  exposures: ["chat", "system"],
+  describe: (args) => `搜索历史会话：${String(args.query)}`,
+  execute: async (args) => ({ ok: true, data: await searchArchivedConversations(String(args.query), 6) }),
+  format: (result) => {
+    if (!result.ok) return formatDefault(result);
+    const rows = result.data as Array<{ conversationTitle: string; role: string; content: string }>;
+    return rows.length ? rows.map((row) => `[${row.conversationTitle}] ${row.role}: ${row.content}`).join("\n\n") : "没有找到相关历史会话。";
+  },
+});
 
 function registerBridgeTool(config: {
   definition: ToolDefinition;
@@ -321,22 +424,4 @@ registerBridgeTool({
   risk: "read",
   describe: () => "查看屏幕分辨率",
   execute: () => agentBridge.screenSize(),
-});
-
-registerBridgeTool({
-  definition: definition("exec", "在 Janet 工作目录中执行命令行命令。", {
-    cmd: { type: "string", description: "命令字符串" },
-  }, ["cmd"]),
-  displayName: "执行命令",
-  risk: "execute",
-  describe: (args) => `执行命令：${String(args.cmd)}`,
-  // Keep the bridge implementation available for a future, explicitly allowlisted adapter,
-  // but never advertise arbitrary command execution to a model.
-  expose: false,
-  execute: (args) => agentBridge.exec(String(args.cmd)),
-  format: (result) => {
-    if (!result.ok) return formatDefault(result);
-    const data = result.data as { stdout: string; stderr: string; exit_code: number };
-    return [data.stdout, data.stderr, data.exit_code !== 0 ? `退出码：${data.exit_code}` : ""].filter(Boolean).join("\n") || "命令执行完成（无输出）。";
-  },
 });

@@ -31,7 +31,7 @@ interface WorkflowState {
   workflows: Workflow[];
 
   // Actions
-  createWorkflow: (name: string, description: string) => string;
+  createWorkflow: (name: string, description: string, template?: "system_info" | "draft_confirmation") => string;
   updateWorkflow: (id: string, updates: Partial<Workflow>) => void;
   deleteWorkflow: (id: string) => void;
   addNode: (workflowId: string, node: Omit<WorkflowNode, "id">) => void;
@@ -45,8 +45,12 @@ export const useWorkflowStore = create<WorkflowState>()(
     (set, _get) => ({
       workflows: [],
 
-      createWorkflow: (name, description) => {
-        const id = `wf-${Date.now()}`;
+      createWorkflow: (name, description, template = "system_info") => {
+        const createdAt = Date.now();
+        const id = `wf-${createdAt}`;
+        const isDraftConfirmation = template === "draft_confirmation";
+        const actionId = isDraftConfirmation ? "write-draft" : "system-info";
+        const actionLabel = isDraftConfirmation ? "创建需确认的草稿" : "查看系统信息";
         const workflow: Workflow = {
           id,
           name,
@@ -59,10 +63,35 @@ export const useWorkflowStore = create<WorkflowState>()(
               config: {},
               position: { x: 100, y: 100 },
             },
+            {
+              id: actionId,
+              type: "action",
+              label: actionLabel,
+              config: isDraftConfirmation
+                ? {
+                    toolName: "write_draft",
+                    args: {
+                      path: `$workspace\\workflow-draft-${createdAt}.md`,
+                      content: "由 Janet 工作流创建的草稿。",
+                    },
+                  }
+                : { toolName: "system_info", args: {} },
+              position: { x: 280, y: 100 },
+            },
+            {
+              id: "end",
+              type: "end",
+              label: "结束",
+              config: {},
+              position: { x: 460, y: 100 },
+            },
           ],
-          edges: [],
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
+          edges: [
+            { id: `edge-start-${actionId}`, source: "start", target: actionId },
+            { id: `edge-${actionId}-end`, source: actionId, target: "end" },
+          ],
+          createdAt,
+          updatedAt: createdAt,
           active: false,
         };
         set((state) => ({ workflows: [...state.workflows, workflow] }));

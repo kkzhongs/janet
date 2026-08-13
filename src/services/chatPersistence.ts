@@ -15,7 +15,6 @@ interface StoredConversation {
   intimacyLevel: "none" | "mild" | "strong";
   peakIntensity: 0 | 1 | 2;
   afterglowTurnsRemaining: number;
-  lastExtractedLength?: number;
   userTurnCount?: number;
 }
 
@@ -193,7 +192,6 @@ export async function migrateFromLocalStorage(): Promise<void> {
         intimacyLevel: conv.intimacyLevel ?? "none",
         peakIntensity: conv.peakIntensity ?? 0,
         afterglowTurnsRemaining: conv.afterglowTurnsRemaining ?? 0,
-        lastExtractedLength: conv.lastExtractedLength,
         userTurnCount: conv.userTurnCount,
       };
 

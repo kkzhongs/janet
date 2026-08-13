@@ -1,22 +1,27 @@
 import { createPortal } from "react-dom";
-import { Shirt, MessageCircle, Settings } from "lucide-react";
+import { Briefcase, EyeOff, MessageCircle, Settings, Shirt } from "lucide-react";
+import { PET_MENU_LABELS } from "./petLines";
+
+export type PetRadialAction = "outfit" | "chat" | "work" | "hide" | "settings";
 
 interface RadialMenuItem {
-  key: string;
+  key: PetRadialAction;
   label: string;
   icon: React.ReactNode;
 }
 
 const radialItems: RadialMenuItem[] = [
-  { key: "outfit", label: "换装", icon: <Shirt size={16} /> },
-  { key: "chat", label: "对话", icon: <MessageCircle size={16} /> },
-  { key: "settings", label: "设置", icon: <Settings size={16} /> },
+  { key: "outfit", label: PET_MENU_LABELS.outfit, icon: <Shirt size={16} /> },
+  { key: "chat", label: PET_MENU_LABELS.chat, icon: <MessageCircle size={16} /> },
+  { key: "work", label: PET_MENU_LABELS.work, icon: <Briefcase size={16} /> },
+  { key: "hide", label: PET_MENU_LABELS.hide, icon: <EyeOff size={16} /> },
+  { key: "settings", label: PET_MENU_LABELS.settings, icon: <Settings size={16} /> },
 ];
 
 interface PetRadialMenuProps {
   x: number;
   y: number;
-  onSelect: (key: string) => void;
+  onSelect: (key: PetRadialAction) => void;
   onClose: () => void;
 }
 
@@ -99,12 +104,12 @@ export default function PetRadialMenu({ x, y, onSelect, onClose }: PetRadialMenu
               onSelect(item.key);
             }}
             onMouseEnter={(e) => {
-              (e.currentTarget as HTMLElement).style.transform = "scale(1.12)";
-              (e.currentTarget as HTMLElement).style.background = "rgba(59,130,246,0.85)";
+              e.currentTarget.style.transform = "scale(1.12)";
+              e.currentTarget.style.background = "rgba(59,130,246,0.85)";
             }}
             onMouseLeave={(e) => {
-              (e.currentTarget as HTMLElement).style.transform = "scale(1)";
-              (e.currentTarget as HTMLElement).style.background = "rgba(31,41,55,0.88)";
+              e.currentTarget.style.transform = "scale(1)";
+              e.currentTarget.style.background = "rgba(31,41,55,0.88)";
             }}
           >
             {item.icon}

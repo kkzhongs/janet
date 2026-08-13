@@ -50,13 +50,6 @@ struct FileEntry {
 }
 
 #[derive(Serialize)]
-struct ExecResult {
-    stdout: String,
-    stderr: String,
-    exit_code: i32,
-}
-
-#[derive(Serialize)]
 struct ProcessEntry {
     name: String,
     pid: u32,
@@ -93,11 +86,6 @@ struct ScreenSize {
 struct WriteRequest {
     path: String,
     content: String,
-}
-
-#[derive(Deserialize)]
-struct ExecRequest {
-    cmd: String,
 }
 
 #[derive(Deserialize)]
@@ -172,12 +160,15 @@ fn project_root_path() -> Option<PathBuf> {
 }
 
 pub fn set_workspace_root(path: String) -> Result<String, String> {
-    let resolved = fs::canonicalize(&path).map_err(|_| "workspace folder does not exist".to_string())?;
+    let resolved =
+        fs::canonicalize(&path).map_err(|_| "workspace folder does not exist".to_string())?;
     if !resolved.is_dir() {
         return Err("workspace path must be a folder".to_string());
     }
     let state = WORKSPACE_ROOT.get_or_init(|| RwLock::new(None));
-    *state.write().map_err(|_| "workspace lock is unavailable".to_string())? = Some(resolved.clone());
+    *state
+        .write()
+        .map_err(|_| "workspace lock is unavailable".to_string())? = Some(resolved.clone());
     Ok(resolved.to_string_lossy().to_string())
 }
 
@@ -324,49 +315,23 @@ async fn write_draft(body: web::Json<WriteRequest>) -> HttpResponse {
         return reject_unsafe_path();
     }
     if file_path.exists() {
-        return HttpResponse::Ok().json(ApiResponse::<()>::err("draft target already exists; overwrite is not allowed"));
+        return HttpResponse::Ok().json(ApiResponse::<()>::err(
+            "draft target already exists; overwrite is not allowed",
+        ));
     }
     if let Some(parent) = file_path.parent() {
         if let Err(e) = fs::create_dir_all(parent) {
-            return HttpResponse::Ok().json(ApiResponse::<()>::err(format!("create parent dir error: {}", e)));
+            return HttpResponse::Ok().json(ApiResponse::<()>::err(format!(
+                "create parent dir error: {}",
+                e
+            )));
         }
     }
     match fs::write(file_path, &body.content) {
         Ok(_) => HttpResponse::Ok().json(ApiResponse::success("draft created")),
-        Err(e) => HttpResponse::Ok().json(ApiResponse::<()>::err(format!("write draft error: {}", e))),
-    }
-}
-
-/// POST /exec
-async fn exec_cmd(body: web::Json<ExecRequest>) -> HttpResponse {
-    let cwd = project_root_path().map(|path| path.to_string_lossy().to_string()).unwrap_or_else(|| {
-        std::env::current_dir()
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_else(|_| ".".to_string())
-    });
-
-    #[cfg(target_os = "windows")]
-    let output = Command::new("cmd")
-        .args(["/C", &body.cmd])
-        .current_dir(&cwd)
-        .output();
-
-    #[cfg(not(target_os = "windows"))]
-    let output = Command::new("sh")
-        .args(["-c", &body.cmd])
-        .current_dir(&cwd)
-        .output();
-
-    match output {
-        Ok(out) => {
-            let result = ExecResult {
-                stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-                stderr: String::from_utf8_lossy(&out.stderr).to_string(),
-                exit_code: out.status.code().unwrap_or(-1),
-            };
-            HttpResponse::Ok().json(ApiResponse::success(result))
+        Err(e) => {
+            HttpResponse::Ok().json(ApiResponse::<()>::err(format!("write draft error: {}", e)))
         }
-        Err(e) => HttpResponse::Ok().json(ApiResponse::<()>::err(format!("exec error: {}", e))),
     }
 }
 
@@ -386,7 +351,9 @@ async fn file_move(body: web::Json<FileMoveRequest>) -> HttpResponse {
         return HttpResponse::Ok().json(ApiResponse::<()>::err("source does not exist"));
     }
     if dest.exists() {
-        return HttpResponse::Ok().json(ApiResponse::<()>::err("destination already exists; overwrite is not allowed"));
+        return HttpResponse::Ok().json(ApiResponse::<()>::err(
+            "destination already exists; overwrite is not allowed",
+        ));
     }
 
     // 自动创建目标父目录
@@ -990,7 +957,10 @@ pub fn start_server(agent_token: String) {
                     .allowed_origin("https://tauri.localhost")
                     .allowed_origin("http://localhost:1420")
                     .allowed_methods(vec!["GET", "POST"])
-                    .allowed_headers(vec![header::CONTENT_TYPE, header::HeaderName::from_static("x-agent-token")]);
+                    .allowed_headers(vec![
+                        header::CONTENT_TYPE,
+                        header::HeaderName::from_static("x-agent-token"),
+                    ]);
                 App::new().wrap(cors).service(
                     web::scope("")
                         .guard(guard::fn_guard(is_authorized))
@@ -1000,7 +970,6 @@ pub fn start_server(agent_token: String) {
                         .route("/read", web::get().to(read_file))
                         .route("/write", web::post().to(write_file))
                         .route("/write/draft", web::post().to(write_draft))
-                        .route("/exec", web::post().to(exec_cmd))
                         // 文件系统增强
                         .route("/file/move", web::post().to(file_move))
                         .route("/file/copy", web::post().to(file_copy))

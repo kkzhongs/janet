@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { SkillManifest } from "@/runtime/skill/manifest";
 
 export interface Skill {
   id: string;
@@ -13,6 +14,7 @@ export interface Skill {
   category: string;
   version: string;
   author: string;
+  manifest?: SkillManifest;
 }
 
 interface SkillState {
@@ -49,7 +51,9 @@ export const DEFAULT_SKILLS: Skill[] = [
     icon: "📁",
     prompt:
       "你是一个文件整理专家。请分析指定目录中的文件，根据文件类型（文档、图片、视频、音频、压缩包等）创建对应的子文件夹，并将文件移动到正确的位置。在操作前请先列出整理计划，等待用户确认。",
-    tools: ["read_directory", "move_file", "create_folder"],
+    // This Skill produces an inspectable organization plan. File moves remain
+    // a separately confirmed agent task, never an implicit Skill capability.
+    tools: ["read_directory"],
     confirmBeforeRun: true,
     installed: true,
     category: "效率",

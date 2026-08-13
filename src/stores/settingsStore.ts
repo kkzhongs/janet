@@ -2,7 +2,14 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { APIConfig } from "@/services/api/types";
 import { PROVIDER_CONFIGS, getModelsByProvider } from "@/services/api/providers";
-import { loadApiKeyCredential, saveApiKeyCredential } from "@/services/credentialStore";
+import {
+  loadApiKeyCredential,
+  loadVisionApiKeyCredential,
+  loadWanxApiKeyCredential,
+  saveApiKeyCredential,
+  saveVisionApiKeyCredential,
+  saveWanxApiKeyCredential,
+} from "@/services/credentialStore";
 
 interface ModelRoute {
   provider: string;
@@ -19,6 +26,7 @@ interface SettingsState {
 
   autoMemory: boolean;
   semanticMemory: boolean;
+  memoryProvider: string;
 
   themeColor: string;
 
@@ -38,6 +46,12 @@ interface SettingsState {
 
   userCityOverride: string;
   authorizedWorkspacePath: string;
+  voiceReplyEnabled: boolean;
+  voiceRootDir: string;
+  voiceReferenceAudio: string;
+  voiceReferenceText: string;
+  voiceReferenceLanguage: string;
+  voiceSpeed: number;
 
   setApiKey: (provider: string, apiKey: string) => Promise<void>;
   setBaseUrl: (provider: string, baseUrl: string) => void;
@@ -48,19 +62,21 @@ interface SettingsState {
   setNsfwRoutingEnabled: (enabled: boolean) => void;
   toggleAutoMemory: () => void;
   toggleSemanticMemory: () => void;
+  setMemoryProvider: (provider: string) => void;
   setThemeColor: (color: string) => void;
   setTelegramBotEnabled: (enabled: boolean) => void;
   setTelegramBotToken: (token: string) => void;
   setTelegramChatId: (chatId: string) => void;
   setTelegramProxyUrl: (url: string) => void;
   setVisionProvider: (provider: string) => void;
-  setVisionApiKey: (key: string) => void;
+  setVisionApiKey: (key: string) => Promise<void>;
   setVisionApiUrl: (url: string) => void;
   setVisionModel: (model: string) => void;
-  setWanxApiKey: (key: string) => void;
+  setWanxApiKey: (key: string) => Promise<void>;
   setDesktopPetEnabled: (enabled: boolean) => void;
   setUserCityOverride: (city: string) => void;
   setAuthorizedWorkspacePath: (path: string) => void;
+  setVoiceSettings: (settings: Partial<Pick<SettingsState, "voiceReplyEnabled" | "voiceRootDir" | "voiceReferenceAudio" | "voiceReferenceText" | "voiceReferenceLanguage" | "voiceSpeed">>) => void;
   hydrateSecrets: () => Promise<void>;
   getActiveConfig: () => APIConfig | null;
 }
@@ -121,6 +137,7 @@ export const useSettingsStore = create<SettingsState>()(
 
       autoMemory: true,
       semanticMemory: true,
+      memoryProvider: "off",
 
       themeColor: "janet",
 
@@ -140,6 +157,7 @@ export const useSettingsStore = create<SettingsState>()(
 
       userCityOverride: "",
       authorizedWorkspacePath: "",
+      voiceReplyEnabled: false, voiceRootDir: "G:\\F\\f\\GPT-SoVITS", voiceReferenceAudio: "", voiceReferenceText: "", voiceReferenceLanguage: "zh", voiceSpeed: 1,
 
       setApiKey: async (provider, apiKey) => {
         set((state) => {
@@ -197,6 +215,7 @@ export const useSettingsStore = create<SettingsState>()(
 
       toggleSemanticMemory: () =>
         set((state) => ({ semanticMemory: !state.semanticMemory })),
+      setMemoryProvider: (memoryProvider) => set({ memoryProvider }),
 
       setThemeColor: (color) =>
         set({ themeColor: color }),
@@ -207,20 +226,28 @@ export const useSettingsStore = create<SettingsState>()(
       setTelegramProxyUrl: (url) => set({ telegramProxyUrl: url }),
 
       setVisionProvider: (provider) => set({ visionProvider: provider }),
-      setVisionApiKey: (key) => set({ visionApiKey: key }),
+      setVisionApiKey: async (visionApiKey) => {
+        set({ visionApiKey });
+        await saveVisionApiKeyCredential(visionApiKey);
+      },
       setVisionApiUrl: (url) => set({ visionApiUrl: url }),
       setVisionModel: (model) => set({ visionModel: model }),
 
-      setWanxApiKey: (key) => set({ wanxApiKey: key }),
+      setWanxApiKey: async (wanxApiKey) => {
+        set({ wanxApiKey });
+        await saveWanxApiKeyCredential(wanxApiKey);
+      },
 
       setDesktopPetEnabled: (enabled) => set({ desktopPetEnabled: enabled }),
 
       setUserCityOverride: (city) => set({ userCityOverride: city }),
       setAuthorizedWorkspacePath: (path) => set({ authorizedWorkspacePath: path }),
+      setVoiceSettings: (settings) => set(settings),
 
       hydrateSecrets: async () => {
         const providers = Object.keys(PROVIDER_CONFIGS);
-        const entries = await Promise.all(
+        const [entries, visionApiKey, wanxApiKey] = await Promise.all([
+          Promise.all(
           providers.map(async (provider) => {
             try {
               return [provider, await loadApiKeyCredential(provider)] as const;
@@ -228,8 +255,17 @@ export const useSettingsStore = create<SettingsState>()(
               console.warn(`[Settings] Failed to load credential for ${provider}:`, error);
               return [provider, null] as const;
             }
-          })
-        );
+          }),
+          ),
+          loadVisionApiKeyCredential().catch((error) => {
+            console.warn("[Settings] Failed to load vision credential:", error);
+            return null;
+          }),
+          loadWanxApiKeyCredential().catch((error) => {
+            console.warn("[Settings] Failed to load Wanx credential:", error);
+            return null;
+          }),
+        ]);
         set((state) => ({
           apiConfigs: entries.reduce((configs, [provider, apiKey]) => {
             if (apiKey) {
@@ -242,6 +278,8 @@ export const useSettingsStore = create<SettingsState>()(
             }
             return configs;
           }, { ...state.apiConfigs } as Record<string, APIConfig>),
+          visionApiKey: visionApiKey || "",
+          wanxApiKey: wanxApiKey || "",
         }));
       },
 
@@ -281,6 +319,15 @@ export const useSettingsStore = create<SettingsState>()(
       }),
       merge: (persistedState, currentState) => {
         const persisted = (persistedState || {}) as Partial<SettingsState>;
+        if (persisted.voiceRootDir === "F:\\f\\GPT-SoVITS") {
+          persisted.voiceRootDir = "G:\\F\\f\\GPT-SoVITS";
+        }
+        if (persisted.voiceReferenceAudio?.startsWith("F:\\f\\GPT-SoVITS\\")) {
+          persisted.voiceReferenceAudio = persisted.voiceReferenceAudio.replace("F:\\f\\GPT-SoVITS\\", "G:\\F\\f\\GPT-SoVITS\\");
+        }
+        if (persisted.authorizedWorkspacePath?.startsWith("F:\\janet\\")) {
+          persisted.authorizedWorkspacePath = persisted.authorizedWorkspacePath.replace("F:\\janet\\", "G:\\F\\janet\\");
+        }
         const persistedConfigs = persisted.apiConfigs || {};
         return {
           ...currentState,

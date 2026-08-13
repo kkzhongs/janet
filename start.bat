@@ -5,7 +5,7 @@ title Janet Launcher
 
 echo [1/5] Cleaning up environment variables...
 set "JANET_CARGO_HOME=%~dp0.cargo-home"
-set "JANET_RUSTUP_HOME=F:\Rust\.rustup"
+set "JANET_RUSTUP_HOME=%USERPROFILE%\.rustup"
 set "CARGO_TARGET_DIR=%~dp0.cargo-target"
 if not exist "%JANET_CARGO_HOME%" mkdir "%JANET_CARGO_HOME%"
 if not exist "%JANET_CARGO_HOME%\bin" mkdir "%JANET_CARGO_HOME%\bin"
@@ -16,7 +16,7 @@ set "RUSTUP_HOME=%JANET_RUSTUP_HOME%"
 set "CLEAN_PATH=%PATH%"
 set "CLEAN_PATH=!CLEAN_PATH:C:\Users\k2_zhong\.cargo\bin;=!"
 set "CLEAN_PATH=!CLEAN_PATH:C:\Users\k2_zhong\.cargo\bin=!"
-set "PATH=F:\Rust\.cargo\bin;!CLEAN_PATH!"
+set "PATH=%USERPROFILE%\.cargo\bin;!CLEAN_PATH!"
 
 set "CARGO_BUILD_JOBS=4"
 
@@ -74,7 +74,7 @@ echo.
 echo *** IMPORTANT ***
 echo If the compilation fails or crashes, it is usually because
 echo antivirus software blocked the background processes.
-echo Please add F:\Rust and F:\janet to your antivirus whitelist.
+echo Please add %USERPROFILE%\.cargo and %~dp0 to your antivirus whitelist if needed.
 echo.
 echo Press Ctrl+C in this window to stop Janet.
 echo.

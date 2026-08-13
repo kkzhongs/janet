@@ -14,7 +14,7 @@ function resolveAvatar(avatar: string): string {
   return avatar;
 }
 
-const DOCS_ASSETS_DIR = "F:\\janet\\janet\\docs\\assets";
+const DOCS_ASSETS_DIR = "G:\\F\\janet\\janet\\docs\\assets";
 
 function buildAssetPath(fileName: string): string {
   return `${DOCS_ASSETS_DIR}\\${fileName}`;

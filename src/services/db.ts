@@ -1,6 +1,5 @@
 import Database from "@tauri-apps/plugin-sql";
 import { isTauri } from "@tauri-apps/api/core";
-import { ensureMemoryEmbedding } from "@/services/embeddingService";
 
 let dbInstance: Database | null = null;
 
@@ -44,6 +43,72 @@ async function ensureTaskRuntimeSchema(db: Database): Promise<void> {
   await db.execute("CREATE INDEX IF NOT EXISTS idx_agent_task_confirmation_pending ON agent_task_confirmation(decision, requested_at)");
 }
 
+let memoryRuntimeSchemaReady = false;
+
+/**
+ * Older installations can have a migration ledger ahead of their actual schema.
+ * Keep this idempotent guard beside the existing task-runtime compatibility repair.
+ */
+async function ensureMemoryRuntimeSchema(db: Database): Promise<void> {
+  if (memoryRuntimeSchemaReady) return;
+  const statements = [
+    "CREATE TABLE IF NOT EXISTS memory_conversation (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER, metadata_json TEXT NOT NULL DEFAULT '{}')",
+    "CREATE INDEX IF NOT EXISTS idx_memory_conversation_updated ON memory_conversation(updated_at DESC)",
+    "CREATE TABLE IF NOT EXISTS memory_runtime_migration (name TEXT PRIMARY KEY, status TEXT NOT NULL, checkpoint_json TEXT NOT NULL DEFAULT '{}', started_at INTEGER, completed_at INTEGER, error TEXT)",
+    "CREATE TABLE IF NOT EXISTS memory_message (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, sequence INTEGER NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, content_type TEXT NOT NULL DEFAULT 'text', tool_call_json TEXT, model TEXT, provider TEXT, created_at INTEGER NOT NULL, deleted_at INTEGER, UNIQUE(conversation_id, sequence))",
+    "CREATE INDEX IF NOT EXISTS idx_memory_message_conversation_sequence ON memory_message(conversation_id, sequence)",
+    "CREATE TABLE IF NOT EXISTS memory_summary (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, start_sequence INTEGER NOT NULL, end_sequence INTEGER NOT NULL, summary TEXT NOT NULL, topics_json TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, superseded_at INTEGER)",
+    "CREATE INDEX IF NOT EXISTS idx_memory_summary_conversation_end ON memory_summary(conversation_id, end_sequence DESC)",
+    "CREATE TABLE IF NOT EXISTS memory_source (id TEXT PRIMARY KEY, source_kind TEXT NOT NULL, source_ref TEXT, conversation_id TEXT, message_id TEXT, task_id TEXT, trace_id TEXT, excerpt TEXT, created_at INTEGER NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS idx_memory_source_conversation ON memory_source(conversation_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_memory_source_message ON memory_source(message_id)",
+    "CREATE INDEX IF NOT EXISTS idx_memory_source_task ON memory_source(task_id)",
+    "CREATE TABLE IF NOT EXISTS memory_item (id TEXT PRIMARY KEY, canonical_key TEXT, kind TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'user', status TEXT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}', confidence REAL NOT NULL, importance REAL NOT NULL, stability REAL NOT NULL, sensitivity TEXT NOT NULL DEFAULT 'normal', first_observed_at INTEGER NOT NULL, last_confirmed_at INTEGER, expires_at INTEGER, recall_count INTEGER NOT NULL DEFAULT 0, last_recalled_at INTEGER, revision INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_item_active_key ON memory_item(canonical_key) WHERE canonical_key IS NOT NULL AND status = 'active' AND deleted_at IS NULL",
+    "CREATE INDEX IF NOT EXISTS idx_memory_item_status_kind_updated ON memory_item(status, kind, updated_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_memory_item_expires ON memory_item(expires_at) WHERE expires_at IS NOT NULL",
+    "CREATE TABLE IF NOT EXISTS memory_item_source (memory_id TEXT NOT NULL, source_id TEXT NOT NULL, evidence_role TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(memory_id, source_id))",
+    "CREATE INDEX IF NOT EXISTS idx_memory_item_source_source ON memory_item_source(source_id)",
+    "CREATE TABLE IF NOT EXISTS memory_relation (id TEXT PRIMARY KEY, from_memory_id TEXT NOT NULL, to_memory_id TEXT NOT NULL, relation TEXT NOT NULL, confidence REAL NOT NULL, created_at INTEGER NOT NULL, resolved_at INTEGER)",
+    "CREATE INDEX IF NOT EXISTS idx_memory_relation_from ON memory_relation(from_memory_id, relation)",
+    "CREATE INDEX IF NOT EXISTS idx_memory_relation_to ON memory_relation(to_memory_id, relation)",
+    "CREATE TABLE IF NOT EXISTS memory_revision (id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, revision INTEGER NOT NULL, before_json TEXT, after_json TEXT NOT NULL, reason TEXT NOT NULL, actor TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE(memory_id, revision))",
+    "CREATE INDEX IF NOT EXISTS idx_memory_revision_memory ON memory_revision(memory_id, revision DESC)",
+    "CREATE TABLE IF NOT EXISTS memory_extraction_run (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, start_sequence INTEGER NOT NULL, end_sequence INTEGER NOT NULL, trigger TEXT NOT NULL, model TEXT, status TEXT NOT NULL, input_digest TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER, error TEXT, UNIQUE(conversation_id, start_sequence, end_sequence, input_digest))",
+    "CREATE INDEX IF NOT EXISTS idx_memory_extraction_run_conversation ON memory_extraction_run(conversation_id, started_at DESC)",
+    "CREATE TABLE IF NOT EXISTS memory_candidate (id TEXT PRIMARY KEY, extraction_run_id TEXT, proposed_json TEXT NOT NULL, decision TEXT NOT NULL, decision_reason TEXT, duplicate_of TEXT, conflict_with_json TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, decided_at INTEGER, decided_by TEXT)",
+    "CREATE INDEX IF NOT EXISTS idx_memory_candidate_decision_created ON memory_candidate(decision, created_at DESC)",
+    "CREATE TABLE IF NOT EXISTS memory_recall_log (id TEXT PRIMARY KEY, conversation_id TEXT, query_digest TEXT NOT NULL, memory_id TEXT NOT NULL, score REAL NOT NULL, retrieval_reason TEXT NOT NULL, injected INTEGER NOT NULL DEFAULT 0, token_estimate INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS idx_memory_recall_log_conversation ON memory_recall_log(conversation_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_memory_recall_log_memory ON memory_recall_log(memory_id, created_at DESC)",
+    // Hermes-compatible built-in memory: two small, curated documents that
+    // are frozen when a conversation starts. The structured memory tables
+    // remain the source of truth and are never discarded by this layer.
+    "CREATE TABLE IF NOT EXISTS memory_builtin_document (document_key TEXT PRIMARY KEY, content TEXT NOT NULL DEFAULT '', char_limit INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS memory_builtin_snapshot (conversation_id TEXT PRIMARY KEY, user_content TEXT NOT NULL DEFAULT '', agent_content TEXT NOT NULL DEFAULT '', user_revision INTEGER NOT NULL, agent_revision INTEGER NOT NULL, created_at INTEGER NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS idx_memory_builtin_snapshot_created ON memory_builtin_snapshot(created_at DESC)",
+  ];
+  for (const statement of statements) await db.execute(statement);
+  try {
+    await db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS memory_item_fts USING fts5(memory_id UNINDEXED, title, content, kind, tokenize = 'unicode61')");
+    await db.execute("INSERT INTO memory_item_fts (memory_id, title, content, kind) SELECT id, title, content, kind FROM memory_item WHERE deleted_at IS NULL AND id NOT IN (SELECT memory_id FROM memory_item_fts)");
+    await db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS memory_message_fts USING fts5(message_id UNINDEXED, conversation_id UNINDEXED, content, tokenize = 'unicode61')");
+    await db.execute("INSERT INTO memory_message_fts (message_id, conversation_id, content) SELECT id, conversation_id, content FROM memory_message WHERE deleted_at IS NULL AND id NOT IN (SELECT message_id FROM memory_message_fts)");
+  } catch (error) {
+    console.warn("[MemoryRuntime] SQLite FTS5 is unavailable; recall will remain disabled until it is repaired.", error);
+  }
+  const now = Date.now();
+  await db.execute(
+    "INSERT OR IGNORE INTO memory_builtin_document (document_key, content, char_limit, revision, updated_at) VALUES ('USER.md', '', 1375, 1, $1)",
+    [now],
+  );
+  await db.execute(
+    "INSERT OR IGNORE INTO memory_builtin_document (document_key, content, char_limit, revision, updated_at) VALUES ('MEMORY.md', '', 2200, 1, $1)",
+    [now],
+  );
+  memoryRuntimeSchemaReady = true;
+}
+
 export interface IdentityProfileMemory {
   name: string;
   identity: string;
@@ -76,8 +141,16 @@ export async function getDb(): Promise<Database> {
     // 这里会自动连接并执行我们在 Rust 端定义的 Migration（建表）
     dbInstance = await Database.load("sqlite:janet_memory.db");
     await ensureTaskRuntimeSchema(dbInstance);
+    await ensureMemoryRuntimeSchema(dbInstance);
   }
   return dbInstance;
+}
+
+/** Releases the SQLite handle before a file-level backup is requested from Rust. */
+export async function closeDb(): Promise<void> {
+  if (!dbInstance) return;
+  await dbInstance.close();
+  dbInstance = null;
 }
 
 // ================== Event Stream ==================
@@ -131,132 +204,19 @@ export async function getDistinctEventDates(limit: number = 30): Promise<string[
 }
 
 // ================== User Memory ==================
-export interface UserMemoryRecord {
-  key: string;
-  value: string;
-  category: string;
-  confidence?: number;
-  source_type?: string;
-  source_ref?: string;
-  last_used_at?: number;
-  access_count?: number;
-  weight?: number;
-  created_at: number;
-  updated_at: number;
-}
-
-export async function upsertUserMemory(
-  key: string,
-  value: string,
-  category: string,
-  options?: {
-    confidence?: number;
-    sourceType?: string;
-    sourceRef?: string;
-  }
-) {
-  const db = await getDb();
-  const now = Date.now();
-
-  const existing = await db.select<UserMemoryRecord[]>(
-    "SELECT value FROM user_memory WHERE key = $1 LIMIT 1",
-    [key]
-  );
-
-  if (existing.length > 0 && existing[0].value !== value) {
-    await db.execute(
-      "INSERT INTO memory_versions (memory_key, old_value, new_value, changed_at) VALUES ($1, $2, $3, $4)",
-      [key, existing[0].value, value, now]
-    );
-  }
-
-  await db.execute(
-    `INSERT INTO user_memory (key, value, category, confidence, source_type, source_ref, access_count, weight, created_at, updated_at) 
-     VALUES ($1, $2, $3, $4, $5, $6, 1, 1.0, $7, $8) 
-     ON CONFLICT(key) DO UPDATE SET value = $2, category = $3, confidence = $4, source_type = $5, source_ref = $6, updated_at = $8`,
-    [
-      key,
-      value,
-      category,
-      options?.confidence ?? 0.8,
-      options?.sourceType ?? null,
-      options?.sourceRef ?? null,
-      now,
-      now,
-    ]
-  );
-
-  ensureMemoryEmbedding(key, `${category}: ${value}`).catch(() => {});
-}
-
 /**
  * 更新记忆访问计数和权重（衰减公式）
  * weight = base * (1 - days/90) * ln(access_count + 1)
  */
-export async function updateMemoryAccess(key: string) {
-  const db = await getDb();
-  const now = Date.now();
-
-  // 获取当前记忆
-  const rows = await db.select<UserMemoryRecord[]>(
-    "SELECT * FROM user_memory WHERE key = $1 LIMIT 1",
-    [key]
-  );
-  if (rows.length === 0) return;
-
-  const mem = rows[0];
-  const accessCount = (mem.access_count ?? 1) + 1;
-  const daysSinceAccess = mem.last_used_at
-    ? Math.max(0, (now - mem.last_used_at) / (1000 * 60 * 60 * 24))
-    : Math.max(0, (now - Math.max(mem.created_at, mem.updated_at)) / (1000 * 60 * 60 * 24));
-  const decayFactor = Math.max(0, 1 - daysSinceAccess / 90);
-  const weight = Math.max(0.1, decayFactor * Math.log(accessCount + 1));
-
-  await db.execute(
-    "UPDATE user_memory SET access_count = $1, weight = $2, last_used_at = $3 WHERE key = $4",
-    [accessCount, weight, now, key]
-  );
-}
-
-export async function getAllUserMemories(): Promise<UserMemoryRecord[]> {
-  const db = await getDb();
-  return await db.select<UserMemoryRecord[]>(
-    "SELECT * FROM user_memory ORDER BY updated_at DESC"
-  );
-}
-
-export async function deleteUserMemory(key: string) {
-  const db = await getDb();
-  await db.execute("DELETE FROM user_memory WHERE key = $1", [key]);
-}
-
-export interface MemoryVersionRecord {
-  id: number;
-  memory_key: string;
-  old_value: string;
-  new_value: string;
-  changed_at: number;
-}
-
-export async function getMemoryVersions(memoryKey: string, limit: number = 3): Promise<MemoryVersionRecord[]> {
-  const db = await getDb();
-  return await db.select<MemoryVersionRecord[]>(
-    "SELECT * FROM memory_versions WHERE memory_key = $1 ORDER BY changed_at DESC LIMIT $2",
-    [memoryKey, limit]
-  );
-}
-
-export async function getRecentVersionChanges(limit: number = 5): Promise<MemoryVersionRecord[]> {
-  const db = await getDb();
-  return await db.select<MemoryVersionRecord[]>(
-    "SELECT * FROM memory_versions ORDER BY changed_at DESC LIMIT $1",
-    [limit]
-  );
-}
-
 export async function getIdentityProfile(): Promise<IdentityProfileMemory> {
-  const memories = await getAllUserMemories();
-  const map = new Map(memories.map((item) => [item.key, item.value]));
+  const db = await getDb();
+  const keys = Object.values(IDENTITY_MEMORY_KEYS);
+  const rows = await db.select<Array<{ canonical_key: string; content: string }>>(
+    `SELECT canonical_key, content FROM memory_item WHERE status = 'active' AND deleted_at IS NULL
+     AND canonical_key IN ($1, $2, $3, $4, $5)`,
+    keys.map((key) => `user.profile:${key}`),
+  );
+  const map = new Map(rows.map((item) => [item.canonical_key.replace("user.profile:", ""), item.content]));
 
   return {
     name: map.get(IDENTITY_MEMORY_KEYS.name) || "",
@@ -276,20 +236,29 @@ export async function saveIdentityProfile(profile: IdentityProfileMemory) {
     [IDENTITY_MEMORY_KEYS.customInstructions, profile.customInstructions],
   ];
 
+  const db = await getDb();
   for (const [key, value] of entries) {
     const trimmedValue = value.trim();
+    const canonicalKey = `user.profile:${key}`;
+    const now = Date.now();
+    const existing = await db.select<Array<{ id: string; revision: number; content: string }>>(
+      "SELECT id, revision, content FROM memory_item WHERE canonical_key = $1 AND status = 'active' AND deleted_at IS NULL LIMIT 1",
+      [canonicalKey],
+    );
     if (trimmedValue) {
-      await upsertUserMemory(key, trimmedValue, "identity_profile");
-    } else {
-      await deleteUserMemory(key);
+      if (existing[0]) {
+        const nextRevision = existing[0].revision + 1;
+        await db.execute("UPDATE memory_item SET content = $1, revision = $2, updated_at = $3, last_confirmed_at = $3 WHERE id = $4", [trimmedValue, nextRevision, now, existing[0].id]);
+        await db.execute("INSERT INTO memory_revision (id, memory_id, revision, before_json, after_json, reason, actor, created_at) VALUES ($1,$2,$3,$4,$5,'Identity profile edited','user',$6)", [`memory-revision-${now}-${crypto.randomUUID()}`, existing[0].id, nextRevision, JSON.stringify({ content: existing[0].content }), JSON.stringify({ content: trimmedValue }), now]);
+      } else {
+        const id = `identity-memory-${now}-${crypto.randomUUID()}`;
+        await db.execute(`INSERT INTO memory_item (id, canonical_key, kind, scope, status, title, content, metadata_json, confidence, importance, stability, sensitivity, first_observed_at, last_confirmed_at, recall_count, revision, created_at, updated_at) VALUES ($1,$2,'user_profile','user','active',$3,$4,'{}',1,1,1,'normal',$5,$5,0,1,$5,$5)`, [id, canonicalKey, key, trimmedValue, now]);
+        await db.execute("INSERT INTO memory_revision (id, memory_id, revision, before_json, after_json, reason, actor, created_at) VALUES ($1,$2,1,NULL,$3,'Identity profile created','user',$4)", [`memory-revision-${now}-${crypto.randomUUID()}`, id, JSON.stringify({ content: trimmedValue }), now]);
+      }
+    } else if (existing[0]) {
+      await db.execute("UPDATE memory_item SET status = 'forgotten', deleted_at = $1, updated_at = $1 WHERE id = $2", [now, existing[0].id]);
     }
   }
-}
-
-export async function getManagedUserMemories(): Promise<UserMemoryRecord[]> {
-  const identityKeys = Object.values(IDENTITY_MEMORY_KEYS);
-  const memories = await getAllUserMemories();
-  return memories.filter((memory) => !identityKeys.includes(memory.key as typeof identityKeys[number]));
 }
 
 // ================== Chat History ==================
@@ -304,15 +273,34 @@ export interface ChatHistoryRecord {
 export async function addChatMessage(msg: ChatHistoryRecord) {
   const db = await getDb();
   await db.execute(
-    "INSERT OR IGNORE INTO chat_history (id, conversation_id, role, content, timestamp) VALUES ($1, $2, $3, $4, $5)",
-    [msg.id, msg.conversation_id, msg.role, msg.content, msg.timestamp]
+    `INSERT OR IGNORE INTO memory_conversation (id, title, created_at, updated_at, deleted_at, metadata_json)
+     VALUES ($1, 'Conversation archive', $2, $2, NULL, '{}')`,
+    [msg.conversation_id, msg.timestamp]
   );
+  await db.execute(
+    `INSERT OR IGNORE INTO memory_message
+      (id, conversation_id, sequence, role, content, content_type, tool_call_json, model, provider, created_at, deleted_at)
+     VALUES ($1, $2, (SELECT COUNT(*) FROM memory_message WHERE conversation_id = $2), $3, $4, 'text', NULL, NULL, NULL, $5, NULL)`,
+    [`legacy-compatible:${msg.id}`, msg.conversation_id, msg.role, msg.content, msg.timestamp]
+  );
+  await db.execute(
+    "UPDATE memory_conversation SET updated_at = $1 WHERE id = $2",
+    [msg.timestamp, msg.conversation_id],
+  );
+  try {
+    await db.execute(
+      "INSERT INTO memory_message_fts (message_id, conversation_id, content) VALUES ($1, $2, $3)",
+      [`legacy-compatible:${msg.id}`, msg.conversation_id, msg.content],
+    );
+  } catch (error) {
+    console.warn("[MemoryRuntime] Conversation FTS index update skipped", error);
+  }
 }
 
 export async function getConversationMessages(conversationId: string): Promise<ChatHistoryRecord[]> {
   const db = await getDb();
   return await db.select<ChatHistoryRecord[]>(
-    "SELECT * FROM chat_history WHERE conversation_id = $1 ORDER BY timestamp ASC",
+    "SELECT id, conversation_id, role, content, created_at AS timestamp FROM memory_message WHERE conversation_id = $1 AND deleted_at IS NULL ORDER BY sequence ASC",
     [conversationId]
   );
 }
@@ -321,7 +309,7 @@ export async function getChatMessagesByDate(date: string): Promise<ChatHistoryRe
   const db = await getDb();
   const { start, end } = getDayRange(date);
   return await db.select<ChatHistoryRecord[]>(
-    "SELECT * FROM chat_history WHERE timestamp >= $1 AND timestamp <= $2 ORDER BY timestamp ASC",
+    "SELECT id, conversation_id, role, content, created_at AS timestamp FROM memory_message WHERE created_at >= $1 AND created_at <= $2 AND deleted_at IS NULL ORDER BY created_at ASC",
     [start, end]
   );
 }
@@ -378,43 +366,6 @@ export async function getRecentDiaryEntries(limit: number = 30): Promise<DiaryEn
   const db = await getDb();
   return await db.select<DiaryEntryRecord[]>(
     "SELECT * FROM diary_entries ORDER BY date DESC LIMIT $1",
-    [limit]
-  );
-}
-
-// ================== Conversation Summaries ==================
-export interface ConversationSummaryRecord {
-  id: string;
-  conversation_id: string;
-  summary: string;
-  topics: string | null;
-  message_count: number;
-  start_time: number;
-  end_time: number;
-  created_at: number;
-}
-
-export async function addConversationSummary(summary: ConversationSummaryRecord) {
-  const db = await getDb();
-  await db.execute(
-    `INSERT INTO conversation_summaries (id, conversation_id, summary, topics, message_count, start_time, end_time, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [summary.id, summary.conversation_id, summary.summary, summary.topics, summary.message_count, summary.start_time, summary.end_time, summary.created_at]
-  );
-}
-
-export async function getConversationSummaries(conversationId: string, limit: number = 5): Promise<ConversationSummaryRecord[]> {
-  const db = await getDb();
-  return await db.select<ConversationSummaryRecord[]>(
-    "SELECT * FROM conversation_summaries WHERE conversation_id = $1 ORDER BY end_time DESC LIMIT $2",
-    [conversationId, limit]
-  );
-}
-
-export async function getRecentConversationSummaries(limit: number = 10): Promise<ConversationSummaryRecord[]> {
-  const db = await getDb();
-  return await db.select<ConversationSummaryRecord[]>(
-    "SELECT * FROM conversation_summaries ORDER BY end_time DESC LIMIT $1",
     [limit]
   );
 }

@@ -1,7 +1,12 @@
 mod agent_bridge;
 mod mcp_bridge;
+mod voice_runtime;
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    fs,
+    time::{SystemTime, UNIX_EPOCH},
+};
 use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use tauri_plugin_sql::{Migration, MigrationKind};
@@ -50,13 +55,33 @@ fn get_agent_workspace() -> Option<String> {
 }
 
 #[tauri::command]
-fn mcp_list_tools(config: mcp_bridge::McpServerLaunch) -> Result<Vec<mcp_bridge::McpToolDescriptor>, String> {
+fn mcp_list_tools(
+    config: mcp_bridge::McpServerLaunch,
+) -> Result<Vec<mcp_bridge::McpToolDescriptor>, String> {
     mcp_bridge::list_tools(config)
 }
 
 #[tauri::command]
-fn mcp_call_tool(config: mcp_bridge::McpServerLaunch, tool_name: String, arguments: serde_json::Value) -> Result<serde_json::Value, String> {
+fn mcp_call_tool(
+    config: mcp_bridge::McpServerLaunch,
+    tool_name: String,
+    arguments: serde_json::Value,
+) -> Result<serde_json::Value, String> {
     mcp_bridge::call_tool(config, tool_name, arguments)
+}
+#[tauri::command]
+fn voice_service_status() -> voice_runtime::VoiceServiceStatus {
+    voice_runtime::status()
+}
+#[tauri::command]
+fn ensure_voice_service(
+    config: voice_runtime::VoiceRuntimeConfig,
+) -> Result<voice_runtime::VoiceServiceStatus, String> {
+    voice_runtime::ensure(config)
+}
+#[tauri::command]
+fn shutdown_voice_service() {
+    voice_runtime::shutdown()
 }
 
 const CREDENTIAL_SERVICE: &str = "janet-desktop";
@@ -71,12 +96,21 @@ fn save_credential(name: String, value: String) -> Result<(), String> {
         return Err("credential name cannot be empty".to_string());
     }
     if value.is_empty() {
-        return credential_entry(&name)?.delete_credential().or_else(|error| {
-            // Removing a missing credential is equivalent to the desired final state.
-            if error.to_string().to_lowercase().contains("not found") { Ok(()) } else { Err(error) }
-        }).map_err(|error| error.to_string());
+        return credential_entry(&name)?
+            .delete_credential()
+            .or_else(|error| {
+                // Removing a missing credential is equivalent to the desired final state.
+                if error.to_string().to_lowercase().contains("not found") {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            })
+            .map_err(|error| error.to_string());
     }
-    credential_entry(&name)?.set_password(&value).map_err(|error| error.to_string())
+    credential_entry(&name)?
+        .set_password(&value)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -89,6 +123,29 @@ fn load_credential(name: String) -> Result<Option<String>, String> {
         Err(error) if error.to_string().to_lowercase().contains("not found") => Ok(None),
         Err(error) => Err(error.to_string()),
     }
+}
+
+/// Creates a recoverable copy only after the frontend has closed its SQLite handle.
+#[tauri::command]
+fn backup_memory_database(app: tauri::AppHandle) -> Result<String, String> {
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    let database_path = app_data_dir.join("janet_memory.db");
+    if !database_path.is_file() {
+        return Err("Janet memory database does not exist yet".to_string());
+    }
+
+    let backup_dir = app_data_dir.join("memory-backups");
+    fs::create_dir_all(&backup_dir).map_err(|error| error.to_string())?;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_millis();
+    let backup_path = backup_dir.join(format!("janet_memory_{timestamp}.db"));
+    fs::copy(&database_path, &backup_path).map_err(|error| error.to_string())?;
+    Ok(backup_path.to_string_lossy().to_string())
 }
 
 fn create_agent_bridge_token() -> String {
@@ -442,6 +499,217 @@ pub fn run() {
             ",
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 11,
+            description: "create_memory_runtime_tables",
+            sql: "
+                CREATE TABLE IF NOT EXISTS memory_conversation (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    deleted_at INTEGER,
+                    metadata_json TEXT NOT NULL DEFAULT '{}'
+                );
+                CREATE INDEX IF NOT EXISTS idx_memory_conversation_updated
+                    ON memory_conversation(updated_at DESC);
+
+                CREATE TABLE IF NOT EXISTS memory_runtime_migration (
+                    name TEXT PRIMARY KEY,
+                    status TEXT NOT NULL,
+                    checkpoint_json TEXT NOT NULL DEFAULT '{}',
+                    started_at INTEGER,
+                    completed_at INTEGER,
+                    error TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS memory_message (
+                    id TEXT PRIMARY KEY,
+                    conversation_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    content_type TEXT NOT NULL DEFAULT 'text',
+                    tool_call_json TEXT,
+                    model TEXT,
+                    provider TEXT,
+                    created_at INTEGER NOT NULL,
+                    deleted_at INTEGER,
+                    UNIQUE(conversation_id, sequence)
+                );
+                CREATE INDEX IF NOT EXISTS idx_memory_message_conversation_sequence
+                    ON memory_message(conversation_id, sequence);
+
+                CREATE TABLE IF NOT EXISTS memory_summary (
+                    id TEXT PRIMARY KEY,
+                    conversation_id TEXT NOT NULL,
+                    start_sequence INTEGER NOT NULL,
+                    end_sequence INTEGER NOT NULL,
+                    summary TEXT NOT NULL,
+                    topics_json TEXT NOT NULL DEFAULT '[]',
+                    created_at INTEGER NOT NULL,
+                    superseded_at INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS idx_memory_summary_conversation_end
+                    ON memory_summary(conversation_id, end_sequence DESC);
+
+                CREATE TABLE IF NOT EXISTS memory_source (
+                    id TEXT PRIMARY KEY,
+                    source_kind TEXT NOT NULL,
+                    source_ref TEXT,
+                    conversation_id TEXT,
+                    message_id TEXT,
+                    task_id TEXT,
+                    trace_id TEXT,
+                    excerpt TEXT,
+                    created_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_memory_source_conversation
+                    ON memory_source(conversation_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_memory_source_message
+                    ON memory_source(message_id);
+                CREATE INDEX IF NOT EXISTS idx_memory_source_task
+                    ON memory_source(task_id);
+
+                CREATE TABLE IF NOT EXISTS memory_item (
+                    id TEXT PRIMARY KEY,
+                    canonical_key TEXT,
+                    kind TEXT NOT NULL,
+                    scope TEXT NOT NULL DEFAULT 'user',
+                    status TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    confidence REAL NOT NULL,
+                    importance REAL NOT NULL,
+                    stability REAL NOT NULL,
+                    sensitivity TEXT NOT NULL DEFAULT 'normal',
+                    first_observed_at INTEGER NOT NULL,
+                    last_confirmed_at INTEGER,
+                    expires_at INTEGER,
+                    recall_count INTEGER NOT NULL DEFAULT 0,
+                    last_recalled_at INTEGER,
+                    revision INTEGER NOT NULL DEFAULT 1,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    deleted_at INTEGER
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_item_active_key
+                    ON memory_item(canonical_key)
+                    WHERE canonical_key IS NOT NULL AND status = 'active' AND deleted_at IS NULL;
+                CREATE INDEX IF NOT EXISTS idx_memory_item_status_kind_updated
+                    ON memory_item(status, kind, updated_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_memory_item_expires
+                    ON memory_item(expires_at) WHERE expires_at IS NOT NULL;
+
+                CREATE TABLE IF NOT EXISTS memory_item_source (
+                    memory_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    evidence_role TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    PRIMARY KEY(memory_id, source_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_memory_item_source_source
+                    ON memory_item_source(source_id);
+
+                CREATE TABLE IF NOT EXISTS memory_relation (
+                    id TEXT PRIMARY KEY,
+                    from_memory_id TEXT NOT NULL,
+                    to_memory_id TEXT NOT NULL,
+                    relation TEXT NOT NULL,
+                    confidence REAL NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    resolved_at INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS idx_memory_relation_from
+                    ON memory_relation(from_memory_id, relation);
+                CREATE INDEX IF NOT EXISTS idx_memory_relation_to
+                    ON memory_relation(to_memory_id, relation);
+
+                CREATE TABLE IF NOT EXISTS memory_revision (
+                    id TEXT PRIMARY KEY,
+                    memory_id TEXT NOT NULL,
+                    revision INTEGER NOT NULL,
+                    before_json TEXT,
+                    after_json TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    UNIQUE(memory_id, revision)
+                );
+                CREATE INDEX IF NOT EXISTS idx_memory_revision_memory
+                    ON memory_revision(memory_id, revision DESC);
+
+                CREATE TABLE IF NOT EXISTS memory_extraction_run (
+                    id TEXT PRIMARY KEY,
+                    conversation_id TEXT NOT NULL,
+                    start_sequence INTEGER NOT NULL,
+                    end_sequence INTEGER NOT NULL,
+                    trigger TEXT NOT NULL,
+                    model TEXT,
+                    status TEXT NOT NULL,
+                    input_digest TEXT NOT NULL,
+                    started_at INTEGER NOT NULL,
+                    finished_at INTEGER,
+                    error TEXT,
+                    UNIQUE(conversation_id, start_sequence, end_sequence, input_digest)
+                );
+                CREATE INDEX IF NOT EXISTS idx_memory_extraction_run_conversation
+                    ON memory_extraction_run(conversation_id, started_at DESC);
+
+                CREATE TABLE IF NOT EXISTS memory_candidate (
+                    id TEXT PRIMARY KEY,
+                    extraction_run_id TEXT,
+                    proposed_json TEXT NOT NULL,
+                    decision TEXT NOT NULL,
+                    decision_reason TEXT,
+                    duplicate_of TEXT,
+                    conflict_with_json TEXT NOT NULL DEFAULT '[]',
+                    created_at INTEGER NOT NULL,
+                    decided_at INTEGER,
+                    decided_by TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_memory_candidate_decision_created
+                    ON memory_candidate(decision, created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS memory_recall_log (
+                    id TEXT PRIMARY KEY,
+                    conversation_id TEXT,
+                    query_digest TEXT NOT NULL,
+                    memory_id TEXT NOT NULL,
+                    score REAL NOT NULL,
+                    retrieval_reason TEXT NOT NULL,
+                    injected INTEGER NOT NULL DEFAULT 0,
+                    token_estimate INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_memory_recall_log_conversation
+                    ON memory_recall_log(conversation_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_memory_recall_log_memory
+                    ON memory_recall_log(memory_id, created_at DESC);
+
+                CREATE VIRTUAL TABLE IF NOT EXISTS memory_item_fts USING fts5(
+                    memory_id UNINDEXED,
+                    title,
+                    content,
+                    kind,
+                    tokenize = 'unicode61'
+                );
+            ",
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 12,
+            description: "retire_legacy_memory_tables",
+            sql: "
+                DROP TABLE IF EXISTS memory_embedding;
+                DROP TABLE IF EXISTS memory_versions;
+                DROP TABLE IF EXISTS user_memory;
+                DROP TABLE IF EXISTS chat_history;
+                DROP TABLE IF EXISTS conversation_summaries;
+            ",
+            kind: MigrationKind::Up,
+        },
     ];
 
     tauri::Builder::default()
@@ -488,8 +756,12 @@ pub fn run() {
             get_agent_workspace,
             mcp_list_tools,
             mcp_call_tool,
+            voice_service_status,
+            ensure_voice_service,
+            shutdown_voice_service,
             save_credential,
             load_credential,
+            backup_memory_database,
         ])
         .setup(move |app| {
             if let Ok(shortcut) = "Ctrl+Shift+J".parse::<tauri_plugin_global_shortcut::Shortcut>() {
@@ -580,6 +852,14 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, event| {
+            if matches!(
+                event,
+                tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. }
+            ) {
+                voice_runtime::shutdown();
+            }
+        });
 }

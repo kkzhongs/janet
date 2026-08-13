@@ -10,6 +10,10 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "lint:tools": "eslint \"src/runtime/tool/**/*.ts\" \"src/runtime/task/**/*.ts\" \"src/runtime/conversation/**/*.ts\" \"src/runtime/workspace.ts\" \"src/**/*.test.ts\"",
+    "test:ui": "playwright test",
+    "test:verify": "npm test && npm run lint:tools && npm run build && npm run test:ui && npm run smoke:tauri:running",
+    "smoke:tauri": "powershell -ExecutionPolicy Bypass -File scripts/smoke-tauri.ps1",
+    "smoke:tauri:running": "powershell -ExecutionPolicy Bypass -File scripts/smoke-tauri.ps1 -UseExisting",
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri-dev": "tauri dev",
@@ -36,6 +40,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.18.0",
+    "@playwright/test": "^1.62.1",
     "@tauri-apps/cli": "^2.11.1",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",

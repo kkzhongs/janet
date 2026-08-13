@@ -40,6 +40,22 @@ export async function getPetWindowPosition(): Promise<{ x: number; y: number }> 
   }
 }
 
+export interface PetMonitorBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export async function getPetMonitorBounds(): Promise<PetMonitorBounds | null> {
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<PetMonitorBounds | null>("get_pet_monitor_bounds");
+  } catch {
+    return null;
+  }
+}
+
 export async function focusMainWindow() {
   const { invoke } = await import("@tauri-apps/api/core");
   return await invoke("focus_main_window");

@@ -88,7 +88,6 @@ export interface LifeState {
     label: string;
     description: string;
   };
-  energy: number; // 0 ~ 100
   lastUpdateTime: number;
   todayEvents: DailyEvent[];
 }
@@ -297,8 +296,7 @@ const DEFAULT_USER_RELATION: UserRelation = {
 const DEFAULT_LIFE_STATE: LifeState = {
   currentActivity: "处理工作事务",
   currentLocation: "公司/家里",
-  mood: { value: 5, label: "平静", description: "新的一天，精力充沛" },
-  energy: 85,
+  mood: { value: 5, label: "平静", description: "新的一天，状态不错" },
   lastUpdateTime: Date.now(),
   todayEvents: [],
 };
@@ -449,18 +447,6 @@ export const usePersonaStore = create<PersonaState>()(
           moodHint = "心情很差，但不会表现出来，会默默调整";
         }
 
-        // 能量影响提示
-        let energyHint = "";
-        if (lifeState.energy >= 80) {
-          energyHint = "精力充沛，执行力强";
-        } else if (lifeState.energy >= 50) {
-          energyHint = "精力正常";
-        } else if (lifeState.energy >= 30) {
-          energyHint = "有点累，但会坚持";
-        } else {
-          energyHint = "很累，需要休息";
-        }
-
         // 今日事件摘要
         const recentEvents = lifeState.todayEvents
           .filter(e => !e.processed)
@@ -482,7 +468,6 @@ ${isMonday ? "- 周一，新的一周开始" : ""}
 - 当前位置：${lifeState.currentLocation}
 - 正在做：${actualActivity}
 - 情绪状态：${lifeState.mood.label}（${lifeState.mood.description}）- ${moodHint}
-- 能量值：${lifeState.energy}% - ${energyHint}
 
 ## 与老板的关系
 - 老板身份：${userRelation.userName}
@@ -649,7 +634,6 @@ ${state.hobbies.map(h => `- **${h.category}**：${h.details.join("、")}`).join(
 
 ## 当前状态
 - 情绪：${state.lifeState.mood.label}（${state.lifeState.mood.description}）
-- 能量：${state.lifeState.energy}%
 - 正在做：${state.lifeState.currentActivity}
 `.trim();
       },
@@ -708,18 +692,10 @@ ${state.profile.name}（${state.profile.nicknames.filter(n => n !== state.profil
         else if (lifeState.mood.value >= -5) moodHint = "心情不太好";
         else moodHint = "心情很差";
 
-        // 能量提示
-        let energyHint = "";
-        if (lifeState.energy >= 80) energyHint = "精力充沛";
-        else if (lifeState.energy >= 50) energyHint = "精力正常";
-        else if (lifeState.energy >= 30) energyHint = "有点累";
-        else energyHint = "很累，需要休息";
-
         return `## 当前状态
 - 时间：${now.toLocaleString("zh-CN")} ${dayNames[dayOfWeek]} ${timeOfDay}
 - 地点：${lifeState.currentLocation}
 - 情绪：${lifeState.mood.label}（${lifeState.mood.description}）- ${moodHint}
-- 能量：${lifeState.energy}% - ${energyHint}
 - 关系：信任度 ${userRelation.herTrustLevel}/10`;
       },
 
@@ -788,6 +764,25 @@ ${state.profile.name}（${state.profile.nicknames.filter(n => n !== state.profil
         lifeState: state.lifeState,
         userRelation: state.userRelation,
       }),
+      // Versions before the energy-system removal persisted an `energy` field
+      // inside lifeState. Drop it while restoring so a restart also cleans the
+      // user's local saved state rather than merely ignoring the old value.
+      merge: (persistedState, currentState) => {
+        const persisted = persistedState as Partial<PersonaState>;
+        const persistedLifeState = (persisted.lifeState ?? {}) as Partial<LifeState> & {
+          energy?: unknown;
+        };
+        const { energy: _legacyEnergy, ...lifeStateWithoutEnergy } = persistedLifeState;
+
+        return {
+          ...currentState,
+          ...persisted,
+          lifeState: {
+            ...currentState.lifeState,
+            ...lifeStateWithoutEnergy,
+          },
+        };
+      },
     }
   )
 );

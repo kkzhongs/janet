@@ -18,18 +18,22 @@ export async function approveAgentTaskConfirmation(confirmationId: string): Prom
   return { ...task, status: "paused", currentStepIndex: step.sequence };
 }
 
-/** Executes exactly one approved, non-overwriting draft creation. */
-export async function approveAndExecuteDraftConfirmation(confirmationId: string): Promise<AgentTaskRunOutcome> {
+const CONTROLLED_WRITE_TOOLS = new Set(["write_draft", "create_schedule", "create_daily_report"]);
+
+/** Executes one explicitly approved, allowlisted local write. All other writes remain blocked. */
+export async function approveAndExecuteControlledConfirmation(confirmationId: string): Promise<AgentTaskRunOutcome> {
   const confirmation = await getAgentTaskConfirmation(confirmationId);
   if (!confirmation || confirmation.decision !== "pending") throw new Error("Confirmation is unavailable");
   const task = await getAgentTask(confirmation.taskId);
   const step = task?.steps.find((item) => item.id === confirmation.stepId);
-  if (!task || !step?.args || step.toolName !== "write_draft") throw new Error("Only a pending write_draft step can be approved and executed");
+  if (!task || !step?.args || !step.toolName || !CONTROLLED_WRITE_TOOLS.has(step.toolName)) {
+    throw new Error("Only a pending controlled write step can be approved and executed");
+  }
   await decideAgentTaskConfirmation(confirmation.id, "approved");
   const startedAt = Date.now();
   await updateAgentTaskStatus(task.id, "running", { currentStepIndex: step.sequence });
   await updateAgentTaskStep(step.id, "running", { startedAt });
-  const result = await executeRuntimeTool("write_draft", step.args, {
+  const result = await executeRuntimeTool(step.toolName, step.args, {
     source: "chat", conversationId: task.conversationId, taskId: task.id, traceId: task.traceId,
     approvedConfirmationId: confirmation.id,
   }, `approved-${confirmation.id}`);
@@ -43,6 +47,9 @@ export async function approveAndExecuteDraftConfirmation(confirmationId: string)
   await updateAgentTaskStatus(task.id, "waiting_confirmation", { currentStepIndex: step.sequence });
   return runPendingAgentTask(task.id);
 }
+
+/** @deprecated Use approveAndExecuteControlledConfirmation for every allowlisted local write. */
+export const approveAndExecuteDraftConfirmation = approveAndExecuteControlledConfirmation;
 
 export async function rejectAgentTaskConfirmation(confirmationId: string): Promise<AgentTaskRunOutcome> {
   const confirmation = await getAgentTaskConfirmation(confirmationId);

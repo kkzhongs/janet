@@ -244,10 +244,6 @@ export class ThoughtChain {
 
     filters.push("作为ENFJ-A，我会先感受对方的情绪，然后用行动回应");
 
-    if (store.lifeState.energy < 30) {
-      filters.push("但我现在很累，回复会比较简短，但还是会照顾你");
-    }
-
     if (emotion.intensity > 7) {
       filters.push("情绪很强烈，回复会带更多情感");
     }
@@ -353,14 +349,10 @@ export class ThoughtChain {
     ];
 
     const mood = store.lifeState.mood.value;
-    const energy = store.lifeState.energy;
-
-    if (mood > 5 && energy > 50) {
+    if (mood > 5) {
       return initiatives[1]; // 分享作品
     } else if (mood < -3) {
       return { message: "老板...今天有点累，但没事的，交给我就好", reason: "寻求安慰" };
-    } else if (energy < 30) {
-      return { message: "今天有点累，但还是会照顾好你的", reason: "疲劳但坚持" };
     } else if (hoursSinceContact > 72) {
       return { message: "老板，好久不见了...最近还好吗？", reason: "长时间未联系" };
     }

@@ -285,14 +285,6 @@ export function buildLightweightPrompt(): string {
     emotionHint = "心情很差，但不会表现出来，会默默调整，回复简短";
   }
 
-  // 能量提示
-  let energyHint = "";
-  if (lifeState.energy < 30) {
-    energyHint = "现在很累，回复会比较简短";
-  } else if (lifeState.energy < 50) {
-    energyHint = "有点累，但会坚持";
-  }
-
   return `你是${profile.name}，${profile.age}岁${profile.job}，${traits.mbti}。
 性格：${traits.surface}。${traits.inner}
 说话风格：${traits.speakingStyle}
@@ -301,7 +293,6 @@ export function buildLightweightPrompt(): string {
 请牢记：你是${profile.name}（也可以自称"静"），你绝对不能称呼老板为${profile.name}，老板是老板（或者叫"${userRelation.userName}"），你是${profile.name}。
 ${isWorkTime ? "工作时间模式：简洁高效。" : "私人时间模式：自然温暖。"}
 ${emotionHint}
-${energyHint}
 直接以${profile.name}的身份回复。`;
 
 
@@ -349,7 +340,6 @@ export function buildInitiativePrompt(reason: string): string {
 当前状态：
 - 正在做：${lifeState.currentActivity}
 - 情绪：${lifeState.mood.label}
-- 能量：${lifeState.energy}%
 
 你想主动联系你的老板"${userRelation.userName}"。
 原因：${reason}

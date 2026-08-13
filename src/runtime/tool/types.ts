@@ -18,7 +18,7 @@ export interface ToolRuntimeContext {
   taskId?: string;
   /** Correlates every tool attempt belonging to one user request. */
   traceId?: string;
-  /** Only task controls may set this for a verified write_draft approval. */
+  /** Only task controls may set this for a verified, allowlisted write approval. */
   approvedConfirmationId?: string;
 }
 

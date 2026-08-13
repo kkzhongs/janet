@@ -1,7 +1,7 @@
 import { useSettingsStore } from "@/stores/settingsStore";
 
 const FILE_TOOL_ARGUMENTS: Record<string, string[]> = {
-  list_dir: ["path"], read_file: ["path"], write_file: ["path"], write_draft: ["path"], file_search: ["dir"],
+  list_dir: ["path"], read_file: ["path"], write_file: ["path"], write_draft: ["path"], create_daily_report: ["path"], file_search: ["dir"],
   file_move: ["src", "dest"], file_copy: ["src", "dest"], file_delete: ["path"],
   dir_create: ["path"], dir_delete: ["path"],
 };
@@ -18,7 +18,17 @@ function normalize(path: string): string {
 }
 
 function isAbsolutePath(path: string): boolean {
-  return /^[a-z]:[\\/]/i.test(path) || path.startsWith("/");
+  const normalPath = path.replace(/^\\\\\?\\/, "");
+  return /^[a-z]:[\\/]/i.test(normalPath) || normalPath.startsWith("/");
+}
+
+/** Convert the one known project relocation before asking the native layer to resolve it. */
+export function migrateWorkspacePath(path: string): string {
+  const normalPath = path.replace(/^\\\\\?\\/, "");
+  if (/^F:\\janet(?:\\|$)/i.test(normalPath)) {
+    return normalPath.replace(/^F:\\janet/i, "G:\\F\\janet");
+  }
+  return normalPath;
 }
 
 export function validateWorkspaceToolArgs(toolName: string, args: Record<string, unknown>): string | null {
@@ -61,9 +71,12 @@ export async function restoreAuthorizedWorkspace(): Promise<string | null> {
   const savedPath = settings.authorizedWorkspacePath || await loadPersistedWorkspacePath();
   if (!savedPath) return null;
 
+  const migratedPath = migrateWorkspacePath(savedPath);
+
   const { invoke } = await import("@tauri-apps/api/core");
   const nativePath = await invoke<string | null>("get_agent_workspace");
-  const resolved = nativePath || await invoke<string>("set_agent_workspace", { path: savedPath });
+  const resolved = nativePath || await invoke<string>("set_agent_workspace", { path: migratedPath });
+  if (resolved !== savedPath) await persistWorkspacePath(resolved);
   settings.setAuthorizedWorkspacePath(resolved);
   return resolved;
 }

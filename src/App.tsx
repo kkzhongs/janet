@@ -10,6 +10,7 @@ import ScheduledTasksPage from "./pages/ScheduledTasksPage";
 import SchedulePage from "./pages/SchedulePage";
 import SettingsPage from "./pages/SettingsPage";
 import AgentTasksPage from "./pages/AgentTasksPage";
+import WorkflowPage from "./pages/WorkflowPage";
 import { executeCatchUp } from "./engine/dayScriptEngine";
 import { startTelegramPolling, stopTelegramPolling } from "./services/telegramBridge";
 import { startTaskTimer, stopTaskTimer } from "./services/taskManager";
@@ -20,7 +21,7 @@ import {
   generateTodayDiaryDraft,
 } from "./engine/diaryEngine";
 
-import { useChatStore, initChatStore } from "./stores/chatStore";
+import { initChatStore } from "./stores/chatStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { recoverAgentTasksAfterRestart } from "./runtime/task";
 import { restoreAuthorizedWorkspace } from "./runtime/workspace";
@@ -58,6 +59,7 @@ function MainShell() {
         <Route path="/skills/schedule" element={<SchedulePage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/agent-tasks" element={<AgentTasksPage />} />
+        <Route path="/workflows" element={<WorkflowPage />} />
       </Routes>
     </Layout>
   );
@@ -120,20 +122,6 @@ function App() {
         const previousDate = currentDateRef.current;
         currentDateRef.current = nextDate;
         generateDiaryForDate(previousDate, true).catch(console.error);
-      }
-
-      // 检查空闲记忆提取 (30分钟无对话则提取)
-      const chatStore = useChatStore.getState();
-      const activeConv = chatStore.getActiveConversation();
-      if (activeConv) {
-        const timeSinceLastUpdate = now.getTime() - activeConv.updatedAt;
-        const unextractedCount = activeConv.messages.length - (activeConv.lastExtractedLength || 0);
-        
-        // 30分钟 = 30 * 60 * 1000 毫秒
-        if (unextractedCount > 0 && timeSinceLastUpdate >= 30 * 60 * 1000) {
-          console.log("[MemoryEngine] 检测到用户离开超过30分钟，触发静默记忆提取");
-          chatStore.triggerMemoryExtraction();
-        }
       }
 
     }, 60 * 1000);

@@ -5,19 +5,17 @@ import {
   Briefcase,
   PenTool,
   BookOpen,
-  Plus,
-  Trash2,
   Save,
 } from "lucide-react";
 import {
-  deleteUserMemory,
   getIdentityProfile,
-  getManagedUserMemories,
   IdentityProfileMemory,
   saveIdentityProfile,
-  upsertUserMemory,
-  UserMemoryRecord,
 } from "@/services/db";
+import { emitPetEvent } from "@/runtime/pet/petEventBus";
+import { forgetMemory, listMemoryItems, listRecentMemoryRecalls, listRecentMemoryRevisions } from "@/runtime/memory/repository";
+import type { MemoryItem } from "@/runtime/memory/runtimeTypes";
+import { getBuiltinMemoryDocuments, rebuildBuiltinMemoryDocuments, type BuiltinMemoryDocument } from "@/runtime/memory/hermesMemory";
 
 const categories = [
   { icon: User, key: "name", title: "老板名字", description: "例如：重" },
@@ -35,126 +33,45 @@ const emptyIdentity: IdentityProfileMemory = {
   customInstructions: "",
 };
 
-const memoryCategoryOptions = [
-  { value: "general", label: "通用" },
-  { value: "preferences", label: "偏好" },
-  { value: "habits", label: "习惯" },
-  { value: "events", label: "事件" },
-  { value: "relationship", label: "关系" },
-];
-
-function getCategoryLabel(category: string) {
-  return (
-    memoryCategoryOptions.find((item) => item.value === category)?.label ||
-    category ||
-    "通用"
-  );
-}
-
-function formatMemoryKey(key: string) {
-  return key.replace(/^manual\./, "").replace(/^legacy\./, "");
-}
-
-function normalizeLegacyCategory(category?: string) {
-  switch (category) {
-    case "偏好":
-      return "preferences";
-    case "工作":
-      return "habits";
-    case "生活":
-      return "events";
-    case "通用":
-      return "general";
-    default:
-      return category || "general";
-  }
-}
-
 export default function MemoryPage() {
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [identity, setIdentity] = useState<IdentityProfileMemory>(emptyIdentity);
   const [editForm, setEditForm] = useState<IdentityProfileMemory>(emptyIdentity);
-  const [memories, setMemories] = useState<UserMemoryRecord[]>([]);
-  const [newMemoryKey, setNewMemoryKey] = useState("");
-  const [newMemoryValue, setNewMemoryValue] = useState("");
-  const [newMemoryCategory, setNewMemoryCategory] = useState("general");
-  const [isLoading, setIsLoading] = useState(true);
+  const [runtimeMemories, setRuntimeMemories] = useState<MemoryItem[]>([]);
+  const [recentRevisions, setRecentRevisions] = useState<Array<{ memoryId: string; reason: string; actor: string; createdAt: number }>>([]);
+  const [recentRecalls, setRecentRecalls] = useState<Array<{ memoryId: string; retrievalReason: string; createdAt: number }>>([]);
+  const [builtinDocuments, setBuiltinDocuments] = useState<{ user: BuiltinMemoryDocument; agent: BuiltinMemoryDocument } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [statusText, setStatusText] = useState("");
 
   async function loadMemoryData() {
-    const [profile, userMemories] = await Promise.all([
+    const [profile, activeRuntimeMemories, revisions, recalls, builtin] = await Promise.all([
       getIdentityProfile(),
-      getManagedUserMemories(),
+      listMemoryItems({ status: "active", limit: 100 }),
+      listRecentMemoryRevisions(),
+      listRecentMemoryRecalls(),
+      getBuiltinMemoryDocuments(),
     ]);
     setIdentity(profile);
     setEditForm(profile);
-    setMemories(userMemories);
-  }
-
-  async function migrateLegacyMemoryStore() {
-    const migrationFlag = "janet-memory-migrated-to-sqlite";
-    if (localStorage.getItem(migrationFlag) === "1") {
-      return;
-    }
-
-    const raw = localStorage.getItem("janet-memory");
-    if (!raw) {
-      localStorage.setItem(migrationFlag, "1");
-      return;
-    }
-
-    try {
-      const parsed = JSON.parse(raw);
-      const legacyState = parsed?.state ?? {};
-      const legacyIdentity = legacyState.identity ?? {};
-      const legacySemanticMemories = Array.isArray(legacyState.semanticMemories)
-        ? legacyState.semanticMemories
-        : [];
-
-      const hasIdentityData = Object.values(legacyIdentity).some(
-        (value) => typeof value === "string" && value.trim()
-      );
-
-      if (hasIdentityData) {
-        await saveIdentityProfile({
-          name: legacyIdentity.name || "",
-          identity: legacyIdentity.identity || "",
-          workStyle: legacyIdentity.workStyle || "",
-          writingStyle: legacyIdentity.writingStyle || "",
-          customInstructions: legacyIdentity.customInstructions || "",
-        });
-      }
-
-      for (const memory of legacySemanticMemories) {
-        if (!memory?.content) continue;
-        const memoryKey = memory.id ? `legacy.${memory.id}` : `legacy.${Date.now()}`;
-        await upsertUserMemory(
-          memoryKey,
-          String(memory.content).trim(),
-          normalizeLegacyCategory(memory.category)
-        );
-      }
-
-      localStorage.setItem(migrationFlag, "1");
-      if (hasIdentityData || legacySemanticMemories.length > 0) {
-        setStatusText("已将旧记忆数据迁移到桌面版本地数据库。");
-      }
-    } catch (error) {
-      console.error("迁移旧记忆数据失败:", error);
-    }
+    setRuntimeMemories(activeRuntimeMemories);
+    setRecentRevisions(revisions);
+    setRecentRecalls(recalls);
+    setBuiltinDocuments(builtin);
   }
 
   useEffect(() => {
     const init = async () => {
       try {
-        await migrateLegacyMemoryStore();
+        const currentBuiltin = await getBuiltinMemoryDocuments();
+        if (!currentBuiltin.user.content && !currentBuiltin.agent.content) {
+          await rebuildBuiltinMemoryDocuments();
+        }
         await loadMemoryData();
       } catch (error) {
         console.error("加载记忆失败:", error);
         setStatusText("记忆加载失败，请稍后重试。");
       } finally {
-        setIsLoading(false);
       }
     };
 
@@ -165,6 +82,7 @@ export default function MemoryPage() {
     setIsSaving(true);
     try {
       await saveIdentityProfile(editForm);
+      await emitPetEvent({ type: "memory:new_memory", text: "身份档案已更新" }).catch(console.error);
       await loadMemoryData();
       setEditingIdentity(false);
       setStatusText("身份档案已保存到桌面版本地数据库。");
@@ -176,37 +94,13 @@ export default function MemoryPage() {
     }
   };
 
-  const handleAddMemory = async () => {
-    if (!newMemoryKey.trim() || !newMemoryValue.trim()) return;
 
+  const handleForgetRuntimeMemory = async (memory: MemoryItem) => {
     setIsSaving(true);
     try {
-      await upsertUserMemory(
-        `manual.${newMemoryKey.trim()}`,
-        newMemoryValue.trim(),
-        newMemoryCategory
-      );
+      await forgetMemory(memory.id, "User chose to forget this memory.");
       await loadMemoryData();
-      setNewMemoryKey("");
-      setNewMemoryValue("");
-      setStatusText("记忆已写入桌面版本地数据库。");
-    } catch (error) {
-      console.error("添加记忆失败:", error);
-      setStatusText("添加记忆失败。");
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleDeleteMemory = async (key: string) => {
-    setIsSaving(true);
-    try {
-      await deleteUserMemory(key);
-      await loadMemoryData();
-      setStatusText("记忆已删除。");
-    } catch (error) {
-      console.error("删除记忆失败:", error);
-      setStatusText("删除记忆失败。");
+      setStatusText("记忆已遗忘：不会再注入对话，但保留版本记录。");
     } finally {
       setIsSaving(false);
     }
@@ -231,6 +125,26 @@ export default function MemoryPage() {
               {statusText}
             </div>
           )}
+
+          <div className="bg-white rounded-xl border border-gray-200 p-5">
+            <div className="flex items-center gap-3 mb-3"><div className="p-2 rounded-lg bg-blue-50 text-blue-600"><Brain size={18} /></div><div><h2 className="font-medium text-gray-800">Hermes 常驻记忆</h2><p className="text-xs text-gray-500">新会话开始时冻结注入；本次会话中更新的内容将在下一次新会话生效。</p></div></div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+              <div className="rounded-lg bg-gray-50 p-3"><p className="font-medium text-gray-800">用户档案（USER.md）</p><p className="text-xs text-gray-500 mt-1">{builtinDocuments ? `${builtinDocuments.user.content.length}/${builtinDocuments.user.charLimit} 字符 · 版本 ${builtinDocuments.user.revision}` : "正在加载…"}</p></div>
+              <div className="rounded-lg bg-gray-50 p-3"><p className="font-medium text-gray-800">Janet 工作记忆（MEMORY.md）</p><p className="text-xs text-gray-500 mt-1">{builtinDocuments ? `${builtinDocuments.agent.content.length}/${builtinDocuments.agent.charLimit} 字符 · 版本 ${builtinDocuments.agent.revision}` : "正在加载…"}</p></div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-gray-200 p-5">
+            <div className="flex items-center gap-3 mb-4"><div className="p-2 rounded-lg bg-emerald-50 text-emerald-600"><Brain size={18} /></div><div><h2 className="font-medium text-gray-800">正式记忆库</h2><p className="text-xs text-gray-500">自动沉淀或批准后可参与对话召回；“遗忘”可随时撤销其使用资格。</p></div></div>
+            <div className="space-y-2">
+              {runtimeMemories.length === 0 ? <p className="text-sm text-gray-400">还没有正式记忆。</p> : runtimeMemories.map((memory) => <div key={memory.id} className="flex gap-3 p-3 bg-gray-50 rounded-lg"><div className="flex-1"><p className="text-sm font-medium text-gray-800">{memory.title}</p><p className="text-sm text-gray-600">{memory.content}</p><p className="text-xs text-gray-400 mt-1">已保存 · 可参与对话</p></div><button disabled={isSaving} onClick={() => handleForgetRuntimeMemory(memory)} className="self-start px-2 py-1 text-xs text-red-600 border border-red-200 rounded">遗忘</button></div>)}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-white rounded-xl border border-gray-200 p-4"><h2 className="font-medium text-gray-800 mb-2">最近版本</h2>{recentRevisions.length === 0 ? <p className="text-sm text-gray-400">暂无变更。</p> : recentRevisions.map((item, index) => <p key={`${item.memoryId}-${index}`} className="text-xs text-gray-600 py-1">{item.actor} · {item.reason}</p>)}</div>
+            <div className="bg-white rounded-xl border border-gray-200 p-4"><h2 className="font-medium text-gray-800 mb-2">最近召回</h2>{recentRecalls.length === 0 ? <p className="text-sm text-gray-400">暂无召回。</p> : recentRecalls.map((item, index) => <p key={`${item.memoryId}-${index}`} className="text-xs text-gray-600 py-1">{item.retrievalReason} · {new Date(item.createdAt).toLocaleString()}</p>)}</div>
+          </div>
 
           {/* 身份档案 */}
           <div className="bg-white rounded-xl border border-gray-200 p-5">
@@ -319,93 +233,6 @@ export default function MemoryPage() {
             )}
           </div>
 
-          {/* 语义记忆 */}
-          <div className="bg-white rounded-xl border border-gray-200 p-5">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="p-2 rounded-lg bg-purple-50 text-purple-600">
-                <Brain size={18} />
-              </div>
-              <div>
-                <h2 className="font-medium text-gray-800">长期记忆</h2>
-                <p className="text-xs text-gray-500">
-                  自动提取和手动添加的记忆都会统一保存在这里
-                </p>
-              </div>
-            </div>
-
-            {/* 添加新记忆 */}
-            <div className="grid grid-cols-1 md:grid-cols-[1fr_2fr_auto_auto] gap-2 mb-4">
-              <input
-                type="text"
-                value={newMemoryKey}
-                onChange={(e) => setNewMemoryKey(e.target.value)}
-                placeholder="记忆标签，如：饮食偏好"
-                className="px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-janet-400"
-              />
-              <input
-                type="text"
-                value={newMemoryValue}
-                onChange={(e) => setNewMemoryValue(e.target.value)}
-                placeholder="具体内容，如：不喜欢吃香菜"
-                className="px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-janet-400"
-                onKeyDown={(e) => e.key === "Enter" && handleAddMemory()}
-              />
-              <select
-                value={newMemoryCategory}
-                onChange={(e) => setNewMemoryCategory(e.target.value)}
-                className="px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-janet-400"
-              >
-                {memoryCategoryOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              <button
-                onClick={handleAddMemory}
-                disabled={isSaving}
-                className="px-3 py-2 bg-janet-500 text-white rounded-lg hover:bg-janet-600"
-              >
-                <Plus size={16} />
-              </button>
-            </div>
-
-            {/* 记忆列表 */}
-            <div className="space-y-2">
-              {!isLoading && memories.length === 0 && (
-                <p className="text-sm text-gray-400 text-center py-4">
-                  还没有长期记忆，Janet 会在对话中自动学习，你也可以手动补充
-                </p>
-              )}
-              {memories.map((memory) => (
-                <div
-                  key={memory.key}
-                  className="flex items-center gap-3 px-3 py-2.5 bg-gray-50 rounded-lg group"
-                >
-                  <span className="px-2 py-0.5 text-xs bg-white border border-gray-200 rounded-full text-gray-600">
-                    {getCategoryLabel(memory.category)}
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-gray-800 font-medium break-words">
-                      {formatMemoryKey(memory.key)}
-                    </p>
-                    <p className="text-sm text-gray-600 break-words">
-                      {memory.value}
-                    </p>
-                    <p className="text-xs text-gray-400 mt-1">
-                      更新于 {new Date(memory.updated_at).toLocaleString()}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => handleDeleteMemory(memory.key)}
-                    className="opacity-0 group-hover:opacity-100 p-1 hover:bg-red-100 hover:text-red-500 rounded transition-all"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
     </div>

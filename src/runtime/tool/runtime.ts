@@ -43,6 +43,10 @@ function validateArgs(tool: RuntimeTool, args: unknown): string | null {
 }
 
 async function requestConfirmation(tool: RuntimeTool, args: Record<string, unknown>): Promise<boolean> {
+  // Reversible local memory curation follows Hermes' autonomous memory-tool
+  // model. It is explicitly marked `never`; destructive and external actions
+  // remain confirmation-gated by their existing policies.
+  if (tool.confirmation === "never") return true;
   if (tool.confirmation !== "always" && tool.risk === "read") return true;
 
   const { ask } = await import("@tauri-apps/plugin-dialog");
@@ -209,7 +213,7 @@ export async function executeRuntimeTool(
 
   let confirmed = false;
   try {
-    confirmed = tool.definition.function.name === "write_draft" && Boolean(context.approvedConfirmationId)
+    confirmed = ["write_draft", "create_schedule", "create_daily_report"].includes(tool.definition.function.name) && Boolean(context.approvedConfirmationId)
       ? true
       : await requestConfirmation(tool, args);
   } catch (error) {

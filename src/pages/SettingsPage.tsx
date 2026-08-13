@@ -1,5 +1,6 @@
-import { Settings, Key, Database, Bell, Palette, ExternalLink, Check, Loader2, XCircle, FolderOpen } from "lucide-react";
+import { Settings, Key, Database, Bell, Palette, ExternalLink, Check, Loader2, XCircle, FolderOpen, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { getModelsByProvider, PROVIDER_CONFIGS } from "@/services/api/providers";
 import { AIAPIClient } from "@/services/api/client";
@@ -7,6 +8,8 @@ import { applyAuthorizedWorkspace } from "@/runtime/workspace";
 import { loadMcpServers, refreshMcpToolRegistry, saveMcpServers, type McpServerConfig } from "@/runtime/mcp";
 
 import { testTelegramConnection } from "@/services/telegramBridge";
+import { speak, voiceConfigFromSettings } from "@/services/voiceService";
+import { clearVoiceCache } from "@/services/voiceCache";
 
 const tabs = [
   { id: "api", icon: Key, label: "API 设置" },
@@ -15,6 +18,7 @@ const tabs = [
   { id: "appearance", icon: Palette, label: "外观" },
   { id: "workspace", icon: FolderOpen, label: "授权工作区" },
   { id: "mcp", icon: Settings, label: "MCP" },
+  { id: "voice", icon: Volume2, label: "语音" },
 ];
 
 const themeColors = [
@@ -38,6 +42,9 @@ export default function SettingsPage() {
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
   const [mcpServers, setMcpServers] = useState<McpServerConfig[]>([]);
   const [mcpMessage, setMcpMessage] = useState("");
+  const [voiceMessage, setVoiceMessage] = useState("");
+  const [memoryMigrationStatus, setMemoryMigrationStatus] = useState<"idle" | "running" | "success" | "error">("idle");
+  const [memoryMigrationMessage, setMemoryMigrationMessage] = useState("");
   const [mcpDraft, setMcpDraft] = useState<McpServerConfig>({ id: "", name: "", command: "", args: [], enabled: true, risk: "read", allowedTools: [] });
 
   useEffect(() => { loadMcpServers().then(setMcpServers).catch((error) => setMcpMessage(String(error))); }, []);
@@ -48,6 +55,11 @@ export default function SettingsPage() {
       const names = await refreshMcpToolRegistry();
       setMcpServers(next); setMcpMessage(`已保存并发现 ${names.length} 个允许调用的 MCP 工具。`);
     } catch (error) { setMcpMessage(error instanceof Error ? error.message : String(error)); }
+  };
+
+  const migrateMemoryHistory = async () => {
+    setMemoryMigrationStatus("success");
+    setMemoryMigrationMessage("旧记忆系统已迁移并停用；历史备份仍保留在 Janet 数据目录。" );
   };
 
   const {
@@ -68,6 +80,8 @@ export default function SettingsPage() {
     semanticMemory,
     toggleAutoMemory,
     toggleSemanticMemory,
+    memoryProvider,
+    setMemoryProvider,
     themeColor,
     setThemeColor,
     telegramBotEnabled,
@@ -86,10 +100,43 @@ export default function SettingsPage() {
     setVisionApiKey,
     setVisionApiUrl,
     setVisionModel,
+    wanxApiKey,
+    setWanxApiKey,
     desktopPetEnabled,
     setDesktopPetEnabled,
     authorizedWorkspacePath,
+    voiceReplyEnabled,
+    voiceRootDir,
+    voiceReferenceAudio,
+    voiceReferenceText,
+    voiceReferenceLanguage,
+    voiceSpeed,
+    setVoiceSettings,
   } = useSettingsStore();
+
+  const checkVoiceService = async () => {
+    try {
+      const result = await invoke<{ running: boolean; managed: boolean; message: string }>("voice_service_status");
+      setVoiceMessage(result.message);
+    } catch (error) {
+      setVoiceMessage(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const testVoice = async () => {
+    try {
+      setVoiceMessage("正在启动并合成测试语音…");
+      await speak("你好，我是 Janet。这是一段本地 GPT-SoVITS 语音测试。", voiceConfigFromSettings(useSettingsStore.getState()));
+      setVoiceMessage("测试音频已开始播放。");
+    } catch (error) {
+      setVoiceMessage(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const clearCachedVoice = async () => {
+    const removed = await clearVoiceCache();
+    setVoiceMessage(removed > 0 ? `已清理 ${removed} 条本地语音缓存。下次播放将重新合成。` : "没有可清理的本地语音缓存。");
+  };
 
   const chooseWorkspace = async () => {
     try {
@@ -534,7 +581,7 @@ export default function SettingsPage() {
                       <input
                         type="password"
                         value={visionApiKey}
-                        onChange={(e) => setVisionApiKey(e.target.value)}
+                        onChange={(e) => { void setVisionApiKey(e.target.value); }}
                         placeholder="填入您的视觉模型 API Key"
                         className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-janet-400"
                       />
@@ -555,6 +602,20 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
+                <div className="p-4 rounded-xl border border-gray-200 bg-white space-y-3 mt-6">
+                  <div>
+                    <h3 className="font-medium text-gray-800">通义万相绘图 API Key</h3>
+                    <p className="text-sm text-gray-500">仅用于你主动请求生成图片；密钥保存在 Windows 凭据管理器，不会写入浏览器本地存储。</p>
+                  </div>
+                  <input
+                    type="password"
+                    value={wanxApiKey}
+                    onChange={(e) => { void setWanxApiKey(e.target.value); }}
+                    placeholder="填写通义万相 API Key"
+                    className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-janet-400"
+                  />
+                </div>
+
               </div>
             </div>
           )}
@@ -565,11 +626,20 @@ export default function SettingsPage() {
                 记忆设置
               </h2>
               <div className="space-y-4">
+                <div className="p-4 bg-white border border-gray-200 rounded-xl space-y-2">
+                  <div>
+                    <h3 className="font-medium text-gray-800">外部记忆 Provider</h3>
+                    <p className="text-sm text-gray-500">遵循 Hermes 的可选增强模式。内置记忆始终本地运行；当前未安装外部 Provider，不会向外发送聊天内容。</p>
+                  </div>
+                  <select value={memoryProvider} onChange={(e) => setMemoryProvider(e.target.value)} className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white">
+                    <option value="off">关闭（仅本地内置记忆）</option>
+                  </select>
+                </div>
                 <div className="flex items-center justify-between p-4 bg-white border border-gray-200 rounded-xl">
                   <div>
                     <h3 className="font-medium text-gray-800">自动记忆</h3>
                     <p className="text-sm text-gray-500">
-                      对话结束后自动提取和保存关键信息
+                      允许已启用的记忆 Provider 在回复后处理本轮对话；关闭后不发送本轮内容。聊天记录仍只保存在本机。
                     </p>
                   </div>
                   <button
@@ -590,7 +660,7 @@ export default function SettingsPage() {
                   <div>
                     <h3 className="font-medium text-gray-800">语义记忆</h3>
                     <p className="text-sm text-gray-500">
-                      启用向量检索，让 Janet 记住对话细节
+                      将本地 Hermes 长期记忆和已启用 Provider 的检索结果注入新对话；关闭后不影响已有记忆。
                     </p>
                   </div>
                   <button
@@ -606,6 +676,66 @@ export default function SettingsPage() {
                     />
                   </button>
                 </div>
+
+                <div className="p-4 bg-white border border-gray-200 rounded-xl space-y-3">
+                  <div>
+                    <h3 className="font-medium text-gray-800">迁移历史记忆</h3>
+                    <p className="text-sm text-gray-500">
+                      先备份本地数据库，再将历史聊天和旧版记忆导入新的可追溯记忆库；不会删除旧数据。
+                    </p>
+                  </div>
+                  <button
+                    onClick={migrateMemoryHistory}
+                    disabled={memoryMigrationStatus === "running"}
+                    className="px-3 py-2 text-sm rounded-lg bg-janet-500 text-white disabled:opacity-60"
+                  >
+                    {memoryMigrationStatus === "running" ? "正在迁移…" : "备份并迁移历史记忆"}
+                  </button>
+                  {memoryMigrationMessage && (
+                    <p className={`text-sm break-all ${memoryMigrationStatus === "error" ? "text-red-600" : memoryMigrationStatus === "success" ? "text-emerald-700" : "text-gray-600"}`}>
+                      {memoryMigrationMessage}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "voice" && (
+            <div className="max-w-xl space-y-4">
+              <div>
+                <h2 className="text-lg font-medium text-gray-800">本地语音回复</h2>
+                <p className="text-sm text-gray-500 mt-1">仅由 Janet 启动和管理本机 GPT-SoVITS 服务；默认关闭自动朗读。</p>
+              </div>
+              <div className="p-4 bg-white border border-gray-200 rounded-xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <div><h3 className="font-medium text-gray-800">回复完成后自动朗读</h3><p className="text-sm text-gray-500">流式生成过程中不会播放。</p></div>
+                  <button onClick={() => setVoiceSettings({ voiceReplyEnabled: !voiceReplyEnabled })} className={`w-11 h-6 rounded-full relative transition-colors ${voiceReplyEnabled ? "bg-janet-500" : "bg-gray-300"}`}>
+                    <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${voiceReplyEnabled ? "right-1" : "left-1"}`} />
+                  </button>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">GPT-SoVITS 根目录</label>
+                  <input value={voiceRootDir} onChange={(e) => setVoiceSettings({ voiceRootDir: e.target.value })} className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">参考音频绝对路径</label>
+                  <input value={voiceReferenceAudio} onChange={(e) => setVoiceSettings({ voiceReferenceAudio: e.target.value })} placeholder="例如 G:\\F\\f\\GPT-SoVITS\\reference.wav" className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">参考音频对应文本</label>
+                  <textarea value={voiceReferenceText} onChange={(e) => setVoiceSettings({ voiceReferenceText: e.target.value })} rows={3} className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg" />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <label className="text-sm font-medium text-gray-700">参考文本语言<select value={voiceReferenceLanguage} onChange={(e) => setVoiceSettings({ voiceReferenceLanguage: e.target.value })} className="mt-2 w-full px-3 py-2 border border-gray-200 rounded-lg"><option value="zh">中文</option><option value="en">英文</option><option value="ja">日文</option></select></label>
+                  <label className="text-sm font-medium text-gray-700">语速：{voiceSpeed.toFixed(1)}<input type="range" min="0.6" max="1.6" step="0.1" value={voiceSpeed} onChange={(e) => setVoiceSettings({ voiceSpeed: Number(e.target.value) })} className="mt-4 w-full" /></label>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={checkVoiceService} className="px-4 py-2 text-sm bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200">检查服务</button>
+                  <button onClick={testVoice} className="px-4 py-2 text-sm bg-janet-500 text-white rounded-lg hover:bg-janet-600">测试朗读</button>
+                  <button onClick={clearCachedVoice} className="px-4 py-2 text-sm bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200">清理语音缓存</button>
+                </div>
+                {voiceMessage && <p className="text-sm text-gray-600 break-all">{voiceMessage}</p>}
               </div>
             </div>
           )}

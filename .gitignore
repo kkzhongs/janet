@@ -1,5 +1,7 @@
 # Dependencies
 node_modules/
+node_modules.broken-*/
+.codex-backups/
 .pnp
 .pnp.js
 
@@ -13,6 +15,8 @@ src-tauri/target/
 .cargo/
 .cargo-home/
 .cargo-target/
+.tools/
+.e2e-runtime/
 
 # IDE
 .vscode/*
@@ -36,6 +40,8 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
+test-results/
+playwright-report/
 
 # Environment
 .env

@@ -274,7 +274,7 @@ const DEFAULT_MOMENTS: Moment[] = [
     authorName: "Janet",
     authorAvatar: "/assets/Janet头像.png",
     content: "今天回家后边听播客边做了顿番茄意面，不想说话",
-    images: ["F:\\janet\\janet\\docs\\assets\\家里实拍.png"],
+    images: ["G:\\F\\janet\\janet\\docs\\assets\\家里实拍.png"],
     location: "家里",
     createdAt: Date.now() - 3600000,
     likes: ["suran", "linxiaoxia", "chenyinong", "zhangyuwei"],
@@ -313,7 +313,7 @@ const DEFAULT_MOMENTS: Moment[] = [
     authorName: "Janet",
     authorAvatar: "/assets/Janet头像.png",
     content: "下班路上顺便去花店买了束花，放在你办公室了",
-    images: ["F:\\janet\\janet\\docs\\assets\\下班后江边放松.png"],
+    images: ["G:\\F\\janet\\janet\\docs\\assets\\下班后江边放松.png"],
     location: "公司",
     createdAt: Date.now() - 86400000,
     likes: ["suran", "chenyinong"],
@@ -327,7 +327,7 @@ const DEFAULT_MOMENTS: Moment[] = [
     authorName: "Janet",
     authorAvatar: "/assets/Janet头像.png",
     content: "今天画了一幅小画，想给老板看看~ 最近在尝试新的水彩风格",
-    images: ["F:\\janet\\janet\\docs\\assets\\手绘漫画.png"],
+    images: ["G:\\F\\janet\\janet\\docs\\assets\\手绘漫画.png"],
     location: "家里",
     createdAt: Date.now() - 86400000 * 2,
     likes: ["suran", "linxiaoxia"],
@@ -350,7 +350,7 @@ const DEFAULT_MOMENTS: Moment[] = [
     authorName: "Janet",
     authorAvatar: "/assets/Janet头像.png",
     content: "年糕今天又把我的植物啃了...我到底是养了一只猫还是养了一台除草机",
-    images: ["F:\\janet\\janet\\docs\\assets\\橘猫年糕设定图.jpg"],
+    images: ["G:\\F\\janet\\janet\\docs\\assets\\橘猫年糕设定图.jpg"],
     location: "家里",
     createdAt: Date.now() - 86400000 * 3,
     likes: ["suran", "chenyinong"],
@@ -960,7 +960,7 @@ export const useSocialStore = create<SocialState>()(
         }
 
         // v6: 为老旧朋友圈补 images（根据文案关键词匹配静态图片）
-        const ASSETS_DIR = "F:\\janet\\janet\\docs\\assets";
+        const ASSETS_DIR = "G:\\F\\janet\\janet\\docs\\assets";
         if (state.moments) {
           state.moments = state.moments.map((moment) => {
             if (moment.images && moment.images.length > 0) return moment;

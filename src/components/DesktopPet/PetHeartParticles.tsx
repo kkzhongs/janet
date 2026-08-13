@@ -18,14 +18,14 @@ export default function PetHeartParticles({ spawn, x, y, onDone }: PetHeartParti
 
   const particles = useMemo(() => {
     if (!spawn) return [];
-    return Array.from({ length: HEART_COUNT }, (_, i) => {
-      const drift = rand(-60, 60);
-      const delay = rand(0, 250);
-      const duration = rand(700, 1200);
-      const size = rand(16, 28);
-      const rot = rand(-35, 35);
-      return { i, drift, delay, duration, size, rot };
-    });
+    return Array.from({ length: HEART_COUNT }, (_, i) => ({
+      i,
+      drift: rand(-60, 60),
+      delay: rand(0, 250),
+      duration: rand(700, 1200),
+      size: rand(16, 28),
+      rot: rand(-35, 35),
+    }));
   }, [spawn]);
 
   useEffect(() => {
@@ -33,16 +33,16 @@ export default function PetHeartParticles({ spawn, x, y, onDone }: PetHeartParti
     const max = Math.max(...particles.map((p) => p.delay + p.duration), 0);
     const timer = window.setTimeout(onDone, max + 200);
     return () => window.clearTimeout(timer);
-  }, [spawn, particles, onDone]);
+  }, [onDone, particles, spawn]);
 
   const keyframes = useMemo(() => {
     return particles
       .map(
         (p) => `
 @keyframes hf-${uid}-${p.i} {
-  0%   { opacity: 1; transform: translateY(0)    translateX(0)         scale(0.5) rotate(${p.rot}deg); }
-  25%  { opacity: 1; transform: translateY(-20px) translateX(${(p.drift * 0.3).toFixed(1)}px) scale(1)   rotate(${p.rot}deg); }
-  100% { opacity: 0; transform: translateY(-140px) translateX(${p.drift.toFixed(1)}px)  scale(1.2) rotate(${p.rot}deg); }
+  0%   { opacity: 1; transform: translateY(0) translateX(0) scale(0.5) rotate(${p.rot}deg); }
+  25%  { opacity: 1; transform: translateY(-20px) translateX(${(p.drift * 0.3).toFixed(1)}px) scale(1) rotate(${p.rot}deg); }
+  100% { opacity: 0; transform: translateY(-140px) translateX(${p.drift.toFixed(1)}px) scale(1.2) rotate(${p.rot}deg); }
 }`,
       )
       .join("\n");
@@ -70,11 +70,12 @@ export default function PetHeartParticles({ spawn, x, y, onDone }: PetHeartParti
               top: y,
               fontSize: p.size,
               lineHeight: 1,
+              color: "#fb7185",
               pointerEvents: "none",
               animation: `hf-${uid}-${p.i} ${p.duration}ms ${p.delay}ms ease-out forwards`,
             }}
           >
-            ❤️
+            ♥
           </div>
         ))}
       </div>

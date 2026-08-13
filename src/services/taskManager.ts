@@ -11,6 +11,7 @@ import { AIAPIClient } from "@/services/api/client";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { readTextFile, writeTextFile, exists } from "@tauri-apps/plugin-fs";
 import { fetchDynamicContent, type ContentProvider } from "@/services/dynamicContentService";
+import { emitPetEvent } from "@/runtime/pet/petEventBus";
 
 // ==================== 类型定义 ====================
 
@@ -1052,6 +1053,14 @@ async function sendInAppReminder(title: string, content: string): Promise<void> 
   }
 }
 
+async function notifyPetTaskStarted(task: TaskItem): Promise<void> {
+  await emitPetEvent({ type: "task:started", title: task.title }).catch(console.error);
+}
+
+async function notifyPetTaskDone(task: TaskItem): Promise<void> {
+  await emitPetEvent({ type: "task:done", title: task.title }).catch(console.error);
+}
+
 async function checkDueTasks(
   sendReminder?: (chatId: string, token: string, text: string) => Promise<void>
 ): Promise<void> {
@@ -1078,6 +1087,8 @@ async function checkDueTasks(
       if (task.done) continue;
       if (task.time > nowFull) continue;
 
+      await notifyPetTaskStarted(task);
+
       console.log(`[TaskManager] 触发一次性提醒: "${task.title}"`);
 
       // 根据 provider 获取动态内容
@@ -1099,6 +1110,7 @@ async function checkDueTasks(
 
       task.done = true;
       hasChanges = true;
+      await notifyPetTaskDone(task);
     } else {
       // 循环任务：比较 HH:MM
       if (nowHHMM !== task.time) continue;
@@ -1109,6 +1121,8 @@ async function checkDueTasks(
 
       // 防止同一天重复触发
       if (task.last_triggered === nowDate) continue;
+
+      await notifyPetTaskStarted(task);
 
       // 根据 provider 获取动态内容
       let text: string;
@@ -1131,6 +1145,7 @@ async function checkDueTasks(
 
       task.last_triggered = nowDate;
       hasChanges = true;
+      await notifyPetTaskDone(task);
     }
   }
 

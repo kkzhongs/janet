@@ -19,6 +19,13 @@ export function generateScheduleId(): string {
   return Date.now().toString();
 }
 
+function scheduleKey(title: string, date: string, time: string): string {
+  const source = `${title.trim()}|${date}|${time}`;
+  let hash = 0;
+  for (let index = 0; index < source.length; index += 1) hash = (hash * 31 + source.charCodeAt(index)) | 0;
+  return `schedule-${date}-${time.replace(":", "")}-${(hash >>> 0).toString(36)}`;
+}
+
 function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
@@ -74,6 +81,33 @@ export async function addSchedule(item: ScheduleItem): Promise<void> {
   const schedules = await loadSchedules();
   schedules.push(item);
   await saveSchedules(schedules);
+}
+
+/** Creates a reminder exactly once for the same title/date/time triple. */
+export async function createScheduleOnce(input: Pick<ScheduleItem, "title" | "date" | "time" | "content">): Promise<{ created: boolean; schedule: ScheduleItem }> {
+  const title = input.title.trim();
+  if (!title) throw new Error("Schedule title is required");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error("Schedule date must use YYYY-MM-DD");
+  if (!/^\d{2}:\d{2}$/.test(input.time)) throw new Error("Schedule time must use HH:MM");
+
+  const id = scheduleKey(title, input.date, input.time);
+  const schedules = await loadSchedules();
+  const existing = schedules.find((schedule) => schedule.id === id);
+  if (existing) return { created: false, schedule: existing };
+
+  const schedule: ScheduleItem = {
+    id,
+    title,
+    date: input.date,
+    time: input.time,
+    content: input.content.trim() || `📅 日程提醒：${title}`,
+    remindBefore: 0,
+    reminded: false,
+    done: false,
+    createdAt: nowDateTimeStr(),
+  };
+  await saveSchedules([...schedules, schedule]);
+  return { created: true, schedule };
 }
 
 export async function updateSchedule(id: string, updates: Partial<ScheduleItem>): Promise<void> {
