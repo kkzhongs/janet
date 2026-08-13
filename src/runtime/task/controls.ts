@@ -1,6 +1,7 @@
 import { getRuntimeTool } from "@/runtime/tool/registry";
 import { executeRuntimeTool } from "@/runtime/tool";
 import { runPendingAgentTask } from "./executor";
+import { resumeWorkflowAfterTaskDecision } from "@/runtime/workflow/executor";
 import { decideAgentTaskConfirmation, findPendingAgentTaskConfirmation, getAgentTask, getAgentTaskConfirmation, updateAgentTaskStatus, updateAgentTaskStep } from "./service";
 import type { AgentTask, AgentTaskRunOutcome } from "./types";
 
@@ -45,7 +46,9 @@ export async function approveAndExecuteControlledConfirmation(confirmationId: st
   }
   await updateAgentTaskStep(step.id, "succeeded", { result: { content: result.content }, startedAt, finishedAt });
   await updateAgentTaskStatus(task.id, "waiting_confirmation", { currentStepIndex: step.sequence });
-  return runPendingAgentTask(task.id);
+  const outcome = await runPendingAgentTask(task.id);
+  await resumeWorkflowAfterTaskDecision(task.id);
+  return outcome;
 }
 
 /** @deprecated Use approveAndExecuteControlledConfirmation for every allowlisted local write. */
@@ -62,7 +65,9 @@ export async function rejectAgentTaskConfirmation(confirmationId: string): Promi
   await decideAgentTaskConfirmation(confirmation.id, "rejected");
   await updateAgentTaskStep(step.id, "skipped", { result: { reason: "rejected_by_user" }, finishedAt: Date.now() });
   await updateAgentTaskStatus(task.id, "waiting_confirmation", { currentStepIndex: step.sequence });
-  return runPendingAgentTask(task.id);
+  const outcome = await runPendingAgentTask(task.id);
+  await resumeWorkflowAfterTaskDecision(task.id);
+  return outcome;
 }
 
 /** Retry only a failed read-only step. Confirmation-bound steps cannot be resumed here. */

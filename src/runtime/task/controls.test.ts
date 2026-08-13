@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ getAgentTaskConfirmation: vi.fn(), getAgentTask: vi.fn(), decideAgentTaskConfirmation: vi.fn(), findPendingAgentTaskConfirmation: vi.fn(), updateAgentTaskStatus: vi.fn(), updateAgentTaskStep: vi.fn(), runPendingAgentTask: vi.fn(), getRuntimeTool: vi.fn(), executeRuntimeTool: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getAgentTaskConfirmation: vi.fn(), getAgentTask: vi.fn(), decideAgentTaskConfirmation: vi.fn(), findPendingAgentTaskConfirmation: vi.fn(), updateAgentTaskStatus: vi.fn(), updateAgentTaskStep: vi.fn(), runPendingAgentTask: vi.fn(), getRuntimeTool: vi.fn(), executeRuntimeTool: vi.fn(), resumeWorkflowAfterTaskDecision: vi.fn() }));
 vi.mock("./service", () => ({ getAgentTaskConfirmation: mocks.getAgentTaskConfirmation, getAgentTask: mocks.getAgentTask, decideAgentTaskConfirmation: mocks.decideAgentTaskConfirmation, findPendingAgentTaskConfirmation: mocks.findPendingAgentTaskConfirmation, updateAgentTaskStatus: mocks.updateAgentTaskStatus, updateAgentTaskStep: mocks.updateAgentTaskStep }));
 vi.mock("./executor", () => ({ runPendingAgentTask: mocks.runPendingAgentTask }));
+vi.mock("@/runtime/workflow/executor", () => ({ resumeWorkflowAfterTaskDecision: mocks.resumeWorkflowAfterTaskDecision }));
 vi.mock("@/runtime/tool/registry", () => ({ getRuntimeTool: mocks.getRuntimeTool }));
 vi.mock("@/runtime/tool", () => ({ executeRuntimeTool: mocks.executeRuntimeTool }));
 
@@ -24,6 +25,7 @@ describe("Agent task confirmation controls", () => {
     await rejectAgentTaskConfirmation("confirm-1");
     expect(mocks.updateAgentTaskStep).toHaveBeenCalledWith("step-1", "skipped", expect.any(Object));
     expect(mocks.runPendingAgentTask).toHaveBeenCalledWith("task-1");
+    expect(mocks.resumeWorkflowAfterTaskDecision).toHaveBeenCalledWith("task-1");
   });
   it("expires a pending authorization when a task is cancelled", async () => {
     mocks.findPendingAgentTaskConfirmation.mockResolvedValue(confirmation);
@@ -38,6 +40,7 @@ describe("Agent task confirmation controls", () => {
     mocks.runPendingAgentTask.mockResolvedValue({ kind: "succeeded" });
     await approveAndExecuteControlledConfirmation("confirm-1");
     expect(mocks.executeRuntimeTool).toHaveBeenCalledWith("create_schedule", scheduleTask.steps[0].args, expect.objectContaining({ approvedConfirmationId: "confirm-1" }), "approved-confirm-1");
+    expect(mocks.resumeWorkflowAfterTaskDecision).toHaveBeenCalledWith("task-1");
   });
   it("executes an approved daily report through the controlled write path", async () => {
     const reportTask = { ...task, steps: [{ ...task.steps[0], toolName: "create_daily_report", args: { date: "2026-08-13", path: "G:\\reports\\daily-report-2026-08-13.md" } }] };
@@ -46,5 +49,6 @@ describe("Agent task confirmation controls", () => {
     mocks.runPendingAgentTask.mockResolvedValue({ kind: "succeeded" });
     await approveAndExecuteControlledConfirmation("confirm-1");
     expect(mocks.executeRuntimeTool).toHaveBeenCalledWith("create_daily_report", reportTask.steps[0].args, expect.objectContaining({ approvedConfirmationId: "confirm-1" }), "approved-confirm-1");
+    expect(mocks.resumeWorkflowAfterTaskDecision).toHaveBeenCalledWith("task-1");
   });
 });

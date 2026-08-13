@@ -27,11 +27,13 @@ export interface Workflow {
   active: boolean;
 }
 
+export type WorkflowTemplate = "system_info" | "draft_confirmation" | "ai_decision";
+
 interface WorkflowState {
   workflows: Workflow[];
 
   // Actions
-  createWorkflow: (name: string, description: string, template?: "system_info" | "draft_confirmation") => string;
+  createWorkflow: (name: string, description: string, template?: WorkflowTemplate) => string;
   updateWorkflow: (id: string, updates: Partial<Workflow>) => void;
   deleteWorkflow: (id: string) => void;
   addNode: (workflowId: string, node: Omit<WorkflowNode, "id">) => void;
@@ -49,6 +51,26 @@ export const useWorkflowStore = create<WorkflowState>()(
         const createdAt = Date.now();
         const id = `wf-${createdAt}`;
         const isDraftConfirmation = template === "draft_confirmation";
+        if (template === "ai_decision") {
+          const workflow: Workflow = {
+            id, name, description, createdAt, updatedAt: createdAt, active: false,
+            nodes: [
+              { id: "start", type: "trigger", label: "开始", config: {}, position: { x: 100, y: 100 } },
+              { id: "decision", type: "ai", label: "AI 判断", config: { mode: "boolean", outputKey: "approved", prompt: "根据当前上下文判断是否通过。" }, position: { x: 280, y: 100 } },
+              { id: "condition", type: "condition", label: "是否通过", config: { contextKey: "approved" }, position: { x: 460, y: 100 } },
+              { id: "true-end", type: "end", label: "通过", config: {}, position: { x: 640, y: 50 } },
+              { id: "false-end", type: "end", label: "未通过", config: {}, position: { x: 640, y: 170 } },
+            ],
+            edges: [
+              { id: "edge-start-decision", source: "start", target: "decision" },
+              { id: "edge-decision-condition", source: "decision", target: "condition" },
+              { id: "edge-condition-true", source: "condition", target: "true-end", label: "true" },
+              { id: "edge-condition-false", source: "condition", target: "false-end", label: "false" },
+            ],
+          };
+          set((state) => ({ workflows: [...state.workflows, workflow] }));
+          return id;
+        }
         const actionId = isDraftConfirmation ? "write-draft" : "system-info";
         const actionLabel = isDraftConfirmation ? "创建需确认的草稿" : "查看系统信息";
         const workflow: Workflow = {

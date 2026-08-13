@@ -43,6 +43,32 @@ async function ensureTaskRuntimeSchema(db: Database): Promise<void> {
   await db.execute("CREATE INDEX IF NOT EXISTS idx_agent_task_confirmation_pending ON agent_task_confirmation(decision, requested_at)");
 }
 
+let workflowRuntimeSchemaReady = false;
+
+/** Durable workflow execution history. Workflow definitions remain in the local store for now. */
+async function ensureWorkflowRuntimeSchema(db: Database): Promise<void> {
+  if (workflowRuntimeSchemaReady) return;
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS workflow_run (
+      id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, workflow_name TEXT NOT NULL,
+      workflow_snapshot_json TEXT NOT NULL, trace_id TEXT NOT NULL, status TEXT NOT NULL,
+      current_node_id TEXT, context_json TEXT NOT NULL DEFAULT '{}', confirmation_task_id TEXT,
+      error TEXT, started_at INTEGER NOT NULL, finished_at INTEGER, updated_at INTEGER NOT NULL
+    )`,
+    "CREATE INDEX IF NOT EXISTS idx_workflow_run_workflow_started ON workflow_run(workflow_id, started_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_workflow_run_status_updated ON workflow_run(status, updated_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_workflow_run_trace ON workflow_run(trace_id)",
+    `CREATE TABLE IF NOT EXISTS workflow_run_step (
+      id TEXT PRIMARY KEY, run_id TEXT NOT NULL, node_id TEXT NOT NULL, sequence INTEGER NOT NULL,
+      label TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL, output_json TEXT,
+      started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL, UNIQUE(run_id, sequence)
+    )`,
+    "CREATE INDEX IF NOT EXISTS idx_workflow_run_step_run_sequence ON workflow_run_step(run_id, sequence)",
+  ];
+  for (const statement of statements) await db.execute(statement);
+  workflowRuntimeSchemaReady = true;
+}
+
 let memoryRuntimeSchemaReady = false;
 
 /**
@@ -141,6 +167,7 @@ export async function getDb(): Promise<Database> {
     // 这里会自动连接并执行我们在 Rust 端定义的 Migration（建表）
     dbInstance = await Database.load("sqlite:janet_memory.db");
     await ensureTaskRuntimeSchema(dbInstance);
+    await ensureWorkflowRuntimeSchema(dbInstance);
     await ensureMemoryRuntimeSchema(dbInstance);
   }
   return dbInstance;

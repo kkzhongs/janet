@@ -1,4 +1,5 @@
 ﻿import { useState } from "react";
+import { useEffect } from "react";
 import {
   GitBranch,
   Plus,
@@ -11,8 +12,9 @@ import {
   MousePointer,
   CheckCircle,
 } from "lucide-react";
-import { useWorkflowStore, WorkflowNode } from "@/stores/workflowStore";
+import { useWorkflowStore, WorkflowNode, type WorkflowTemplate } from "@/stores/workflowStore";
 import { runReadOnlyWorkflow, type WorkflowRunResult } from "@/runtime/workflow/executor";
+import { listWorkflowRuns, type StoredWorkflowRun } from "@/runtime/workflow/repository";
 import { useNavigate } from "react-router-dom";
 
 const nodeTypes = [
@@ -31,10 +33,12 @@ export default function WorkflowPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newWorkflowName, setNewWorkflowName] = useState("");
   const [newWorkflowDesc, setNewWorkflowDesc] = useState("");
-  const [newWorkflowTemplate, setNewWorkflowTemplate] = useState<"system_info" | "draft_confirmation">("system_info");
+  const [newWorkflowTemplate, setNewWorkflowTemplate] = useState<WorkflowTemplate>("system_info");
   const [selectedWorkflow, setSelectedWorkflow] = useState<string | null>(null);
   const [runResult, setRunResult] = useState<WorkflowRunResult | null>(null);
   const [running, setRunning] = useState(false);
+  const [recentRuns, setRecentRuns] = useState<StoredWorkflowRun[]>([]);
+  const [runsLoading, setRunsLoading] = useState(false);
 
   const handleCreateWorkflow = () => {
     if (!newWorkflowName.trim()) return;
@@ -48,11 +52,23 @@ export default function WorkflowPage() {
 
   const currentWorkflow = workflows.find((w) => w.id === selectedWorkflow);
 
+  const loadRecentRuns = async (workflowId: string) => {
+    setRunsLoading(true);
+    try { setRecentRuns(await listWorkflowRuns(workflowId, 8)); }
+    finally { setRunsLoading(false); }
+  };
+
+  useEffect(() => {
+    if (!selectedWorkflow) { setRecentRuns([]); return; }
+    void loadRecentRuns(selectedWorkflow);
+  }, [selectedWorkflow]);
+
   const runWorkflow = async () => {
     if (!currentWorkflow) return;
     setRunning(true); setRunResult(null);
     try { setRunResult(await runReadOnlyWorkflow(currentWorkflow)); }
     finally { setRunning(false); }
+    await loadRecentRuns(currentWorkflow.id);
   };
 
   return (
@@ -169,6 +185,31 @@ export default function WorkflowPage() {
                   {runResult.steps.map((step) => <div key={step.nodeId}>{step.label} · {step.status} · {step.detail}</div>)}
                   {runResult.confirmationTaskId && <button onClick={() => navigate("/agent-tasks")} className="mt-2 rounded bg-amber-600 px-2 py-1 text-xs text-white">打开智能体任务并确认</button>}
                 </div>}
+                <section className="mb-3 rounded-xl border border-gray-200 bg-white p-3 text-sm">
+                  <div className="mb-2 flex items-center justify-between">
+                    <h3 className="font-medium text-gray-800">最近运行记录</h3>
+                    <button onClick={() => void loadRecentRuns(currentWorkflow.id)} className="text-xs text-janet-600 hover:underline">
+                      {runsLoading ? "加载中…" : "刷新"}
+                    </button>
+                  </div>
+                  {recentRuns.length === 0 ? (
+                    <p className="text-xs text-gray-500">尚无运行记录。每次执行都会保存节点状态和追踪信息。</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {recentRuns.map((run) => (
+                        <div key={run.id} className="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="font-medium">{run.status}</span>
+                            <span>{new Date(run.startedAt).toLocaleString("zh-CN", { hour12: false })}</span>
+                          </div>
+                          <div className="mt-1 truncate">追踪：{run.traceId} · {run.steps.length} 个节点</div>
+                          {run.confirmationTaskId && <button onClick={() => navigate("/agent-tasks")} className="mt-1 text-amber-700 hover:underline">打开待确认任务</button>}
+                          {run.error && <div className="mt-1 text-red-600">{run.error}</div>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
                 <div className="min-w-[600px] min-h-[400px] bg-white rounded-xl border border-gray-200 relative">
                   {/* 节点工具栏 */}
                   <div className="absolute top-4 left-4 flex flex-col gap-2">
@@ -213,6 +254,17 @@ export default function WorkflowPage() {
                             strokeWidth="2"
                             markerEnd="url(#arrowhead)"
                           />
+                          {edge.label && (
+                            <text
+                              x={(source.position.x + target.position.x + 120) / 2}
+                              y={(source.position.y + target.position.y + 32) / 2 - 6}
+                              fill={edge.label === "true" ? "#15803d" : "#b91c1c"}
+                              fontSize="12"
+                              textAnchor="middle"
+                            >
+                              {edge.label === "true" ? "是" : edge.label === "false" ? "否" : edge.label}
+                            </text>
+                          )}
                         </g>
                       );
                     })}
@@ -260,14 +312,15 @@ export default function WorkflowPage() {
                 </label>
                 <select
                   value={newWorkflowTemplate}
-                  onChange={(event) => setNewWorkflowTemplate(event.target.value as "system_info" | "draft_confirmation")}
+                  onChange={(event) => setNewWorkflowTemplate(event.target.value as WorkflowTemplate)}
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-janet-400"
                 >
                   <option value="system_info">只读示例：查看系统信息</option>
                   <option value="draft_confirmation">受控写入示例：创建草稿并等待确认</option>
+                  <option value="ai_decision">AI 判断示例：按 true / false 分支</option>
                 </select>
                 <p className="mt-1 text-xs text-gray-500">
-                  草稿会在已授权工作区内创建；执行后必须到“智能体任务”页确认，工作流不会直接写入文件。
+                  草稿会在已授权工作区内创建；执行后必须到“智能体任务”页确认。AI 节点只生成文本或布尔判断，不能直接调用工具。
                 </p>
               </div>
               <div>
