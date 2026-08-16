@@ -60,3 +60,38 @@ from running embedded Skills or starting MCP until the issue is resolved.
 - Remote marketplace and author-signature trust workflow.
 
 Those additions build on the installed-package registry rather than bypassing it.
+# 可信远程仓库（v1）
+
+远程发布不等于远程执行。Janet 只接受 HTTPS 的 `janet-plugin-registry-v1`
+索引，索引必须使用 Ed25519 签名；用户首次看到发布者密钥指纹时需要手动
+信任。索引每个版本声明精确文件 URL、大小和 SHA-256。下载后 Janet 会逐个
+校验这些字节，再执行普通 Plugin 的作者签名审核、权限差异审核和手动安装/更新。
+
+发布者应提供如下结构（顶层 `signature` 不参与签名；其余 JSON 以键排序的
+canonical JSON 作为 Ed25519 消息）：
+
+```json
+{
+  "schema": "janet-plugin-registry-v1",
+  "sourceId": "example-publisher",
+  "name": "Example Janet Plugins",
+  "updatedAt": "2026-08-16T00:00:00Z",
+  "plugins": [{
+    "id": "workspace-notes-plugin",
+    "version": "0.2.0",
+    "files": [{
+      "path": ".codex-plugin/plugin.json",
+      "url": "https://publisher.example/plugins/workspace-notes-plugin/0.2.0/.codex-plugin/plugin.json",
+      "sha256": "lowercase hex sha256",
+      "bytes": 123
+    }]
+  }],
+  "signature": { "algorithm": "ed25519", "keyId": "publisher-2026", "publicKey": "base64", "value": "base64" }
+}
+```
+
+限制：HTTPS only、每个包最多 200 文件/5MB、禁止路径穿越、每个文件必须同时匹配
+声明的大小与 SHA-256。远程仓库密钥与 Plugin 作者密钥是两层独立信任：信任仓库
+只能允许下载审核材料，不能绕过 Plugin 作者签名、权限确认、MCP 启动确认或本地
+完整性校验。要发布到 GitHub Pages/对象存储时，先生成并签署索引，再把所有文件
+以不可变版本 URL 发布；不要覆盖已发布版本。

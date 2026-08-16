@@ -303,6 +303,76 @@ fn plugin_signature_verification(source_path: &str) -> Result<PluginSignatureVer
     })
 }
 
+/// Verify a signed remote registry without depending on WebView crypto support.
+/// The registry is signed over its entire JSON object with the top-level
+/// `signature` field removed, using the same canonical JSON rules as Plugin
+/// packages. Network retrieval remains in the frontend; this command only
+/// verifies already-received untrusted bytes.
+#[tauri::command]
+fn verify_plugin_registry_signature(registry_json: String) -> Result<PluginSignatureVerification, String> {
+    let mut registry: serde_json::Value = serde_json::from_str(&registry_json)
+        .map_err(|error| format!("远程仓库索引不是有效 JSON：{error}"))?;
+    let signature = registry.get("signature").cloned();
+    let Some(serde_json::Value::Object(signature)) = signature else {
+        return Ok(PluginSignatureVerification { state: "unsigned".to_string(), key_id: None, fingerprint: None, public_key: None, message: Some("远程仓库未提供签名".to_string()) });
+    };
+    let algorithm = signature.get("algorithm").and_then(|value| value.as_str()).unwrap_or("");
+    let key_id = signature.get("keyId").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    let public_key = signature.get("publicKey").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    let encoded_signature = signature.get("value").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    if algorithm != "ed25519" {
+        return Ok(PluginSignatureVerification { state: "unsupported".to_string(), key_id: (!key_id.is_empty()).then_some(key_id), fingerprint: None, public_key: None, message: Some("远程仓库只支持 ed25519 签名".to_string()) });
+    }
+    if !valid_skill_package_id(&key_id) {
+        return Ok(PluginSignatureVerification { state: "invalid".to_string(), key_id: None, fingerprint: None, public_key: None, message: Some("远程仓库签名 keyId 无效".to_string()) });
+    }
+    let engine = base64::engine::general_purpose::STANDARD;
+    let public_bytes = match engine.decode(&public_key) { Ok(bytes) if bytes.len() == 32 => bytes, _ => return Ok(PluginSignatureVerification { state: "invalid".to_string(), key_id: Some(key_id), fingerprint: None, public_key: None, message: Some("远程仓库 Ed25519 公钥格式无效".to_string()) }) };
+    let signature_bytes = match engine.decode(&encoded_signature) { Ok(bytes) if bytes.len() == 64 => bytes, _ => return Ok(PluginSignatureVerification { state: "invalid".to_string(), key_id: Some(key_id), fingerprint: None, public_key: Some(public_key), message: Some("远程仓库 Ed25519 签名格式无效".to_string()) }) };
+    registry.as_object_mut().ok_or_else(|| "远程仓库索引必须是对象".to_string())?.remove("signature");
+    let public_array: [u8; 32] = public_bytes.try_into().map_err(|_| "远程仓库公钥长度无效".to_string())?;
+    let signature_array: [u8; 64] = signature_bytes.try_into().map_err(|_| "远程仓库签名长度无效".to_string())?;
+    let canonical_payload = canonical_json(&registry)?;
+    let valid = VerifyingKey::from_bytes(&public_array)
+        .and_then(|key| key.verify(canonical_payload.as_bytes(), &Signature::from_bytes(&signature_array)))
+        .is_ok();
+    Ok(PluginSignatureVerification {
+        state: if valid { "valid" } else { "invalid" }.to_string(),
+        key_id: Some(key_id),
+        fingerprint: Some(hex_digest(public_key.as_bytes())),
+        public_key: Some(public_key),
+        message: (!valid).then_some("远程仓库签名无法验证：索引内容可能已变化".to_string()),
+    })
+}
+
+#[cfg(test)]
+mod plugin_registry_tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn signed_plugin_registry_is_verified_and_tampering_is_rejected() {
+        let signing = SigningKey::from_bytes(&[7u8; 32]);
+        let public_key = base64::engine::general_purpose::STANDARD.encode(signing.verifying_key().to_bytes());
+        let mut registry = serde_json::json!({
+            "schema": "janet-plugin-registry-v1",
+            "sourceId": "fixture-publisher",
+            "name": "Fixture Publisher",
+            "plugins": [],
+            "signature": { "algorithm": "ed25519", "keyId": "fixture-2026", "publicKey": public_key, "value": "" }
+        });
+        registry.as_object_mut().unwrap().remove("signature");
+        let payload = canonical_json(&registry).unwrap();
+        let signature = base64::engine::general_purpose::STANDARD.encode(signing.sign(payload.as_bytes()).to_bytes());
+        registry.as_object_mut().unwrap().insert("signature".to_string(), serde_json::json!({
+            "algorithm": "ed25519", "keyId": "fixture-2026", "publicKey": public_key, "value": signature
+        }));
+        let raw = serde_json::to_string(&registry).unwrap();
+        assert_eq!(verify_plugin_registry_signature(raw.clone()).unwrap().state, "valid");
+        assert_eq!(verify_plugin_registry_signature(raw.replace("Fixture Publisher", "Tampered Publisher")).unwrap().state, "invalid");
+    }
+}
+
 #[tauri::command]
 fn inspect_plugin_package(source_path: String) -> Result<PluginPackageReview, String> {
     inspect_external_plugin_package(&source_path).map(|(_, review)| review)
@@ -1109,6 +1179,7 @@ pub fn run() {
             install_skill_package,
             inspect_plugin_package,
             verify_plugin_signature,
+            verify_plugin_registry_signature,
             install_plugin_package,
             update_plugin_package,
         ])
