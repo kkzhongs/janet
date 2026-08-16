@@ -1,5 +1,7 @@
 # 05. 实施路线图
 
+> **历史实施计划（2026-05）：** Tool、Task、Skill 与 Workflow Runtime 的核心阶段已完成。请以 `docs/RUNTIME_STATUS.md` 的已完成项和明确边界为当前计划依据。
+
 ## 1. 总原则
 
 后续开发不要采取“想到一个功能就加一个页面”的方式。
@@ -194,20 +196,9 @@
 
 ## P3：Workflow Runtime
 
-### 目标
+### 已完成
 
-把 workflow 从“可视化图”升级为“可执行流程”。
-
-### 任务
-
-1. 定义节点执行协议
-2. 定义上下文对象
-3. 实现简单 trigger -> ai -> action -> end 流程
-4. 补日志和失败处理
-
-### 产出
-
-- 最小 workflow executor
+Workflow V2 已把可视化图升级为受控执行流程：节点协议、运行上下文、`trigger -> AI -> action -> end`、SQLite 运行记录、条件分支及确认后恢复均已实现。后续只扩展真实需求驱动的触发器、并行与复杂重试。
 
 ---
 

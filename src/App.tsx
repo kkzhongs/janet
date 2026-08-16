@@ -1,16 +1,7 @@
 import { HashRouter, Routes, Route, useNavigate } from "react-router-dom";
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import Layout from "./components/Layout";
 import ChatPage from "./pages/ChatPage";
-import MomentsPage from "./pages/MomentsPage";
-import DiaryPage from "./pages/DiaryPage";
-import MemoryPage from "./pages/MemoryPage";
-import SkillsPage from "./pages/SkillsPage";
-import ScheduledTasksPage from "./pages/ScheduledTasksPage";
-import SchedulePage from "./pages/SchedulePage";
-import SettingsPage from "./pages/SettingsPage";
-import AgentTasksPage from "./pages/AgentTasksPage";
-import WorkflowPage from "./pages/WorkflowPage";
 import { executeCatchUp } from "./engine/dayScriptEngine";
 import { startTelegramPolling, stopTelegramPolling } from "./services/telegramBridge";
 import { startTaskTimer, stopTaskTimer } from "./services/taskManager";
@@ -25,6 +16,21 @@ import { initChatStore } from "./stores/chatStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { recoverAgentTasksAfterRestart } from "./runtime/task";
 import { restoreAuthorizedWorkspace } from "./runtime/workspace";
+
+const MomentsPage = lazy(() => import("./pages/MomentsPage"));
+const DiaryPage = lazy(() => import("./pages/DiaryPage"));
+const MemoryPage = lazy(() => import("./pages/MemoryPage"));
+const SkillsPage = lazy(() => import("./pages/SkillsPage"));
+const ScheduledTasksPage = lazy(() => import("./pages/ScheduledTasksPage"));
+const SchedulePage = lazy(() => import("./pages/SchedulePage"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage"));
+const AgentTasksPage = lazy(() => import("./pages/AgentTasksPage"));
+const WorkflowPage = lazy(() => import("./pages/WorkflowPage"));
+const PluginsPage = lazy(() => import("./pages/PluginsPage"));
+
+function PageFallback() {
+  return <div className="flex min-h-40 items-center justify-center text-sm text-gray-400">正在加载页面…</div>;
+}
 
 function getDateStr(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
@@ -49,18 +55,21 @@ function MainShell() {
 
   return (
     <Layout>
-      <Routes>
-        <Route path="/" element={<ChatPage />} />
-        <Route path="/moments" element={<MomentsPage />} />
-        <Route path="/diary" element={<DiaryPage />} />
-        <Route path="/memory" element={<MemoryPage />} />
-        <Route path="/skills" element={<SkillsPage />} />
-        <Route path="/skills/tasks" element={<ScheduledTasksPage />} />
-        <Route path="/skills/schedule" element={<SchedulePage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/agent-tasks" element={<AgentTasksPage />} />
-        <Route path="/workflows" element={<WorkflowPage />} />
-      </Routes>
+      <Suspense fallback={<PageFallback />}>
+        <Routes>
+          <Route path="/" element={<ChatPage />} />
+          <Route path="/moments" element={<MomentsPage />} />
+          <Route path="/diary" element={<DiaryPage />} />
+          <Route path="/memory" element={<MemoryPage />} />
+          <Route path="/skills" element={<SkillsPage />} />
+          <Route path="/skills/tasks" element={<ScheduledTasksPage />} />
+          <Route path="/skills/schedule" element={<SchedulePage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/agent-tasks" element={<AgentTasksPage />} />
+          <Route path="/workflows" element={<WorkflowPage />} />
+          <Route path="/plugins" element={<PluginsPage />} />
+        </Routes>
+      </Suspense>
     </Layout>
   );
 }
@@ -72,6 +81,8 @@ function App() {
     initChatStore().then(async () => {
       await useSettingsStore.getState().hydrateSecrets();
       await restoreAuthorizedWorkspace().catch(console.warn);
+      const { syncPluginSkillsToRuntime } = await import("./runtime/plugin/skillRuntime");
+      await syncPluginSkillsToRuntime().catch(console.warn);
       const { refreshMcpToolRegistry } = await import("./runtime/mcp");
       await refreshMcpToolRegistry().catch(console.warn);
       await recoverAgentTasksAfterRestart().catch(console.error);

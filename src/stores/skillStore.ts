@@ -15,6 +15,9 @@ export interface Skill {
   version: string;
   author: string;
   manifest?: SkillManifest;
+  source?: "built-in" | "local-package" | "plugin-package" | "custom";
+  /** Absolute local package directory; never exposed as a model tool capability. */
+  packagePath?: string;
 }
 
 interface SkillState {
@@ -26,6 +29,11 @@ interface SkillState {
   uninstallSkill: (skillId: string) => void;
   addCustomSkill: (skill: Omit<Skill, "id" | "installed">) => void;
   deleteSkill: (skillId: string) => void;
+  upsertLocalPackageSkill: (skill: Skill) => void;
+  removeLocalPackageSkill: (skillId: string) => void;
+  replacePluginPackageSkills: (skills: Skill[]) => void;
+  pendingDraftRequirement: string | null;
+  setPendingDraftRequirement: (requirement: string | null) => void;
   getSkillById: (id: string) => Skill | undefined;
   getInstalledSkills: () => Skill[];
 }
@@ -162,6 +170,37 @@ export const useSkillStore = create<SkillState>()(
             (id) => id !== skillId
           ),
         })),
+
+      upsertLocalPackageSkill: (skill) => set((state) => {
+        const current = state.skills.find((item) => item.id === skill.id);
+        const skills = current
+          ? state.skills.map((item) => item.id === skill.id ? skill : item)
+          : [...state.skills, skill];
+        const installedSkills = skill.installed
+          ? Array.from(new Set([...state.installedSkills, skill.id]))
+          : state.installedSkills.filter((id) => id !== skill.id);
+        return { skills, installedSkills };
+      }),
+
+      removeLocalPackageSkill: (skillId) => set((state) => ({
+        skills: state.skills.filter((skill) => !(skill.id === skillId && skill.source === "local-package")),
+        installedSkills: state.installedSkills.filter((id) => id !== skillId),
+      })),
+
+      replacePluginPackageSkills: (pluginSkills) => set((state) => {
+        const retained = state.skills.filter((skill) => skill.source !== "plugin-package");
+        const ids = new Set(pluginSkills.filter((skill) => skill.installed).map((skill) => skill.id));
+        return {
+          skills: [...retained, ...pluginSkills],
+          installedSkills: [
+            ...state.installedSkills.filter((id) => !state.skills.some((skill) => skill.id === id && skill.source === "plugin-package")),
+            ...ids,
+          ],
+        };
+      }),
+
+      pendingDraftRequirement: null,
+      setPendingDraftRequirement: (requirement) => set({ pendingDraftRequirement: requirement }),
 
       getSkillById: (id) => {
         return get().skills.find((s) => s.id === id);

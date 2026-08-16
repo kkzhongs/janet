@@ -175,3 +175,30 @@ pub fn call_tool(
         )
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn plugin_echo_fixture_completes_mcp_handshake() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("project root")
+            .to_path_buf();
+        let script = root
+            .join("examples")
+            .join("janet-plugin-mcp-sample")
+            .join("scripts")
+            .join("echo-server.mjs");
+        let tools = list_tools(McpServerLaunch {
+            id: "plugin-echo-test".to_string(),
+            command: "node".to_string(),
+            args: vec![script.to_string_lossy().to_string()],
+        })
+        .expect("Plugin MCP fixture should respond to the handshake");
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].name, "echo");
+    }
+}

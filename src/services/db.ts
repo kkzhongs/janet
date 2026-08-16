@@ -69,6 +69,46 @@ async function ensureWorkflowRuntimeSchema(db: Database): Promise<void> {
   workflowRuntimeSchemaReady = true;
 }
 
+let skillRuntimeSchemaReady = false;
+
+/** Durable audit trail for explicit Skill invocations from chat. */
+async function ensureSkillRuntimeSchema(db: Database): Promise<void> {
+  if (skillRuntimeSchemaReady) return;
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS skill_run (
+      id TEXT PRIMARY KEY, skill_id TEXT NOT NULL, skill_name TEXT NOT NULL, skill_version TEXT NOT NULL,
+      conversation_id TEXT, trace_id TEXT NOT NULL, request TEXT NOT NULL, allowed_tools_json TEXT NOT NULL,
+      status TEXT NOT NULL, result_preview TEXT, validation_error TEXT, started_at INTEGER NOT NULL, finished_at INTEGER
+    )`,
+    "CREATE INDEX IF NOT EXISTS idx_skill_run_skill_started ON skill_run(skill_id, started_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_skill_run_conversation_started ON skill_run(conversation_id, started_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_skill_run_trace ON skill_run(trace_id)",
+  ];
+  for (const statement of statements) await db.execute(statement);
+  skillRuntimeSchemaReady = true;
+}
+
+let pluginRuntimeSchemaReady = false;
+
+/** Plugin packages are untrusted declarations until the user explicitly installs/enables them. */
+async function ensurePluginRuntimeSchema(db: Database): Promise<void> {
+  if (pluginRuntimeSchemaReady) return;
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS plugin_package (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL, manifest_kind TEXT NOT NULL,
+      source_path TEXT NOT NULL, status TEXT NOT NULL, manifest_json TEXT NOT NULL,
+      installed_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS plugin_audit_log (
+      id TEXT PRIMARY KEY, plugin_id TEXT NOT NULL, action TEXT NOT NULL, detail_json TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )`,
+    "CREATE INDEX IF NOT EXISTS idx_plugin_audit_plugin_created ON plugin_audit_log(plugin_id, created_at DESC)",
+  ];
+  for (const statement of statements) await db.execute(statement);
+  pluginRuntimeSchemaReady = true;
+}
+
 let memoryRuntimeSchemaReady = false;
 
 /**
@@ -166,9 +206,11 @@ export async function getDb(): Promise<Database> {
   if (!dbInstance) {
     // 这里会自动连接并执行我们在 Rust 端定义的 Migration（建表）
     dbInstance = await Database.load("sqlite:janet_memory.db");
-    await ensureTaskRuntimeSchema(dbInstance);
-    await ensureWorkflowRuntimeSchema(dbInstance);
-    await ensureMemoryRuntimeSchema(dbInstance);
+  await ensureTaskRuntimeSchema(dbInstance);
+  await ensureWorkflowRuntimeSchema(dbInstance);
+  await ensureSkillRuntimeSchema(dbInstance);
+  await ensurePluginRuntimeSchema(dbInstance);
+  await ensureMemoryRuntimeSchema(dbInstance);
   }
   return dbInstance;
 }

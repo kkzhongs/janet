@@ -2,9 +2,13 @@ mod agent_bridge;
 mod mcp_bridge;
 mod voice_runtime;
 
+use base64::Engine;
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     fs,
+    path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{Emitter, Manager};
@@ -20,6 +24,345 @@ struct PetMonitorBounds {
     y: i32,
     width: u32,
     height: u32,
+}
+
+const SKILL_PACKAGE_MAX_FILES: usize = 200;
+const SKILL_PACKAGE_MAX_BYTES: u64 = 5 * 1024 * 1024;
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginPackageReview {
+    source_path: String,
+    manifest_path: String,
+    manifest_json: String,
+    files: Vec<SkillPackageFile>,
+    script_paths: Vec<String>,
+    executable_paths: Vec<String>,
+    total_bytes: u64,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginSignatureVerification {
+    state: String,
+    key_id: Option<String>,
+    fingerprint: Option<String>,
+    public_key: Option<String>,
+    message: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SkillPackageFile {
+    path: String,
+    bytes: u64,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SkillPackageReview {
+    source_path: String,
+    skill_md: String,
+    files: Vec<SkillPackageFile>,
+    script_paths: Vec<String>,
+    executable_paths: Vec<String>,
+    total_bytes: u64,
+}
+
+fn skill_relative_path(root: &Path, path: &Path) -> Result<String, String> {
+    Ok(path.strip_prefix(root)
+        .map_err(|_| "Skill package contains an invalid path".to_string())?
+        .to_string_lossy()
+        .replace('\\', "/"))
+}
+
+fn collect_skill_package_files(root: &Path, current: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+    for entry in fs::read_dir(current).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let file_type = entry.file_type().map_err(|error| error.to_string())?;
+        let path = entry.path();
+        if file_type.is_symlink() {
+            return Err(format!("Skill 包不能包含符号链接：{}", skill_relative_path(root, &path)?));
+        }
+        if file_type.is_dir() {
+            collect_skill_package_files(root, &path, files)?;
+        } else if file_type.is_file() {
+            files.push(path);
+            if files.len() > SKILL_PACKAGE_MAX_FILES {
+                return Err(format!("Skill 包文件数超过 {SKILL_PACKAGE_MAX_FILES} 个上限"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn inspect_external_skill_package(source_path: &str) -> Result<(PathBuf, SkillPackageReview), String> {
+    let root = fs::canonicalize(source_path).map_err(|_| "无法访问所选 Skill 文件夹".to_string())?;
+    if !root.is_dir() {
+        return Err("请选择包含 SKILL.md 的文件夹".to_string());
+    }
+    let skill_md_path = root.join("SKILL.md");
+    if !skill_md_path.is_file() {
+        return Err("所选文件夹中未找到 SKILL.md".to_string());
+    }
+    let skill_md = fs::read_to_string(&skill_md_path)
+        .map_err(|_| "SKILL.md 必须是 UTF-8 文本文件".to_string())?;
+    if skill_md.len() > 256 * 1024 {
+        return Err("SKILL.md 超过 256 KB 上限".to_string());
+    }
+
+    let mut disk_files = Vec::new();
+    collect_skill_package_files(&root, &root, &mut disk_files)?;
+    let mut files = Vec::with_capacity(disk_files.len());
+    let mut script_paths = Vec::new();
+    let mut executable_paths = Vec::new();
+    let mut total_bytes = 0u64;
+    for path in disk_files {
+        let relative = skill_relative_path(&root, &path)?;
+        let bytes = fs::metadata(&path).map_err(|error| error.to_string())?.len();
+        total_bytes = total_bytes.saturating_add(bytes);
+        if total_bytes > SKILL_PACKAGE_MAX_BYTES {
+            return Err("Skill 包总大小超过 5 MB 上限".to_string());
+        }
+        let lower = relative.to_ascii_lowercase();
+        if lower.starts_with("scripts/") {
+            script_paths.push(relative.clone());
+        }
+        if [".exe", ".bat", ".cmd", ".ps1", ".sh", ".msi", ".dll"]
+            .iter()
+            .any(|extension| lower.ends_with(extension))
+        {
+            executable_paths.push(relative.clone());
+        }
+        files.push(SkillPackageFile { path: relative, bytes });
+    }
+    Ok((root.clone(), SkillPackageReview {
+        source_path: root.to_string_lossy().to_string(),
+        skill_md,
+        files,
+        script_paths,
+        executable_paths,
+        total_bytes,
+    }))
+}
+
+fn valid_skill_package_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.chars().all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-')
+        && !value.starts_with('-')
+        && !value.ends_with('-')
+}
+
+fn copy_skill_package(source: &Path, destination: &Path) -> Result<(), String> {
+    fs::create_dir_all(destination).map_err(|error| error.to_string())?;
+    for entry in fs::read_dir(source).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let file_type = entry.file_type().map_err(|error| error.to_string())?;
+        if file_type.is_symlink() {
+            return Err("Skill 包不能包含符号链接".to_string());
+        }
+        let destination_path = destination.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_skill_package(&entry.path(), &destination_path)?;
+        } else if file_type.is_file() {
+            fs::copy(entry.path(), destination_path).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn inspect_skill_package(source_path: String) -> Result<SkillPackageReview, String> {
+    inspect_external_skill_package(&source_path).map(|(_, review)| review)
+}
+
+#[tauri::command]
+fn install_skill_package(app: tauri::AppHandle, source_path: String, package_id: String) -> Result<String, String> {
+    if !valid_skill_package_id(&package_id) {
+        return Err("Skill 标识只能使用小写字母、数字和连字符".to_string());
+    }
+    let (source, _) = inspect_external_skill_package(&source_path)?;
+    let app_data_dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let repository = app_data_dir.join("janet-skills");
+    let destination = repository.join(&package_id);
+    if destination.exists() {
+        return Err(format!("本地仓库中已存在 Skill：{package_id}"));
+    }
+    copy_skill_package(&source, &destination)?;
+    Ok(destination.to_string_lossy().to_string())
+}
+
+fn inspect_external_plugin_package(source_path: &str) -> Result<(PathBuf, PluginPackageReview), String> {
+    let root = fs::canonicalize(source_path).map_err(|_| "无法访问所选 Plugin 文件夹".to_string())?;
+    if !root.is_dir() {
+        return Err("请选择包含 .codex-plugin/plugin.json 或 .janet-plugin/plugin.json 的文件夹".to_string());
+    }
+    let codex_manifest = root.join(".codex-plugin").join("plugin.json");
+    let janet_manifest = root.join(".janet-plugin").join("plugin.json");
+    let manifest = if codex_manifest.is_file() { codex_manifest } else if janet_manifest.is_file() { janet_manifest } else {
+        return Err("所选文件夹中未找到 Plugin manifest".to_string());
+    };
+    let manifest_json = fs::read_to_string(&manifest).map_err(|_| "plugin.json 必须是 UTF-8 文本文件".to_string())?;
+    if manifest_json.len() > 128 * 1024 {
+        return Err("plugin.json 超过 128 KB 上限".to_string());
+    }
+    let manifest_value: serde_json::Value = serde_json::from_str(&manifest_json).map_err(|error| format!("plugin.json 不是有效 JSON：{error}"))?;
+    let name = manifest_value.get("name").and_then(|value| value.as_str()).unwrap_or("");
+    if !valid_skill_package_id(name) {
+        return Err("Plugin name 只能使用小写字母、数字和连字符，且长度不超过 64".to_string());
+    }
+    let mut disk_files = Vec::new();
+    collect_skill_package_files(&root, &root, &mut disk_files)?;
+    let mut files = Vec::with_capacity(disk_files.len());
+    let mut script_paths = Vec::new();
+    let mut executable_paths = Vec::new();
+    let mut total_bytes = 0u64;
+    for path in disk_files {
+        let relative = skill_relative_path(&root, &path)?;
+        let bytes = fs::metadata(&path).map_err(|error| error.to_string())?.len();
+        total_bytes = total_bytes.saturating_add(bytes);
+        if total_bytes > SKILL_PACKAGE_MAX_BYTES {
+            return Err("Plugin 包总大小超过 5 MB 上限".to_string());
+        }
+        let lower = relative.to_ascii_lowercase();
+        if lower.starts_with("scripts/") { script_paths.push(relative.clone()); }
+        if [".exe", ".bat", ".cmd", ".ps1", ".sh", ".msi", ".dll"]
+            .iter().any(|extension| lower.ends_with(extension)) { executable_paths.push(relative.clone()); }
+        files.push(SkillPackageFile { path: relative, bytes });
+    }
+    Ok((root.clone(), PluginPackageReview {
+        source_path: root.to_string_lossy().to_string(),
+        manifest_path: skill_relative_path(&root, &manifest)?,
+        manifest_json,
+        files,
+        script_paths,
+        executable_paths,
+        total_bytes,
+    }))
+}
+
+fn canonical_json(value: &serde_json::Value) -> Result<String, String> {
+    match value {
+        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) | serde_json::Value::String(_) => serde_json::to_string(value).map_err(|error| error.to_string()),
+        serde_json::Value::Array(items) => Ok(format!("[{}]", items.iter().map(canonical_json).collect::<Result<Vec<_>, _>>()?.join(","))),
+        serde_json::Value::Object(object) => {
+            let mut keys: Vec<_> = object.keys().collect();
+            keys.sort();
+            let entries = keys.into_iter().map(|key| Ok(format!("{}:{}", serde_json::to_string(key).map_err(|error| error.to_string())?, canonical_json(&object[key])?))).collect::<Result<Vec<_>, String>>()?;
+            Ok(format!("{{{}}}", entries.join(",")))
+        }
+    }
+}
+
+fn hex_digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn plugin_signature_verification(source_path: &str) -> Result<PluginSignatureVerification, String> {
+    let (root, review) = inspect_external_plugin_package(source_path)?;
+    let mut manifest: serde_json::Value = serde_json::from_str(&review.manifest_json).map_err(|error| error.to_string())?;
+    let signature = manifest.get("signature").cloned();
+    let Some(serde_json::Value::Object(signature)) = signature else {
+        return Ok(PluginSignatureVerification { state: "unsigned".to_string(), key_id: None, fingerprint: None, public_key: None, message: Some("作者未提供签名".to_string()) });
+    };
+    let algorithm = signature.get("algorithm").and_then(|value| value.as_str()).unwrap_or("");
+    let key_id = signature.get("keyId").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    let public_key = signature.get("publicKey").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    let encoded_signature = signature.get("value").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    if algorithm != "ed25519" {
+        return Ok(PluginSignatureVerification { state: "unsupported".to_string(), key_id: (!key_id.is_empty()).then_some(key_id), fingerprint: None, public_key: None, message: Some("只支持 ed25519 作者签名".to_string()) });
+    }
+    if !valid_skill_package_id(&key_id) {
+        return Ok(PluginSignatureVerification { state: "invalid".to_string(), key_id: None, fingerprint: None, public_key: None, message: Some("签名 keyId 无效".to_string()) });
+    }
+    let engine = base64::engine::general_purpose::STANDARD;
+    let public_bytes = match engine.decode(&public_key) { Ok(bytes) if bytes.len() == 32 => bytes, _ => return Ok(PluginSignatureVerification { state: "invalid".to_string(), key_id: Some(key_id), fingerprint: None, public_key: None, message: Some("Ed25519 公钥格式无效".to_string()) }) };
+    let signature_bytes = match engine.decode(&encoded_signature) { Ok(bytes) if bytes.len() == 64 => bytes, _ => return Ok(PluginSignatureVerification { state: "invalid".to_string(), key_id: Some(key_id), fingerprint: None, public_key: Some(public_key), message: Some("Ed25519 签名格式无效".to_string()) }) };
+    let fingerprint = hex_digest(public_key.as_bytes());
+    let manifest_path = review.manifest_path.clone();
+    manifest.as_object_mut().ok_or_else(|| "plugin manifest 必须是对象".to_string())?.remove("signature");
+    let mut files = review.files.iter().filter(|file| file.path != manifest_path).map(|file| {
+        let bytes = fs::read(root.join(file.path.replace('/', std::path::MAIN_SEPARATOR_STR))).map_err(|error| error.to_string())?;
+        Ok(serde_json::json!({ "path": file.path, "sha256": hex_digest(&bytes) }))
+    }).collect::<Result<Vec<serde_json::Value>, String>>()?;
+    files.sort_by(|left, right| left["path"].as_str().cmp(&right["path"].as_str()));
+    let payload = serde_json::json!({ "schema": "janet-plugin-signature-v1", "manifestPath": manifest_path, "manifest": manifest, "files": files });
+    let public_array: [u8; 32] = public_bytes.try_into().map_err(|_| "Ed25519 公钥长度无效".to_string())?;
+    let signature_array: [u8; 64] = signature_bytes.try_into().map_err(|_| "Ed25519 签名长度无效".to_string())?;
+    let canonical_payload = canonical_json(&payload)?;
+    let valid = VerifyingKey::from_bytes(&public_array)
+        .and_then(|key| key.verify(canonical_payload.as_bytes(), &Signature::from_bytes(&signature_array)))
+        .is_ok();
+    Ok(PluginSignatureVerification {
+        state: if valid { "valid" } else { "invalid" }.to_string(),
+        key_id: Some(key_id),
+        fingerprint: Some(fingerprint),
+        public_key: Some(public_key),
+        message: (!valid).then_some("签名无法验证：包内容或清单已变化".to_string()),
+    })
+}
+
+#[tauri::command]
+fn inspect_plugin_package(source_path: String) -> Result<PluginPackageReview, String> {
+    inspect_external_plugin_package(&source_path).map(|(_, review)| review)
+}
+
+#[tauri::command]
+fn verify_plugin_signature(source_path: String) -> Result<PluginSignatureVerification, String> {
+    plugin_signature_verification(&source_path)
+}
+
+#[tauri::command]
+fn install_plugin_package(app: tauri::AppHandle, source_path: String, package_id: String) -> Result<String, String> {
+    if !valid_skill_package_id(&package_id) {
+        return Err("Plugin 标识只能使用小写字母、数字和连字符".to_string());
+    }
+    let (source, review) = inspect_external_plugin_package(&source_path)?;
+    let manifest_value: serde_json::Value = serde_json::from_str(&review.manifest_json).map_err(|error| error.to_string())?;
+    if manifest_value.get("name").and_then(|value| value.as_str()) != Some(package_id.as_str()) {
+        return Err("安装目标与 Plugin manifest 的 name 不一致".to_string());
+    }
+    let app_data_dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let repository = app_data_dir.join("janet-plugins");
+    let destination = repository.join(&package_id);
+    if destination.exists() {
+        return Err(format!("本地仓库中已存在 Plugin：{package_id}"));
+    }
+    copy_skill_package(&source, &destination)?;
+    Ok(destination.to_string_lossy().to_string())
+}
+
+/// Replaces an already reviewed local Plugin only after the frontend has shown
+/// the manifest/file diff and the user has explicitly approved it.
+#[tauri::command]
+fn update_plugin_package(app: tauri::AppHandle, source_path: String, package_id: String) -> Result<String, String> {
+    if !valid_skill_package_id(&package_id) {
+        return Err("Plugin 标识只能使用小写字母、数字和连字符".to_string());
+    }
+    let (source, review) = inspect_external_plugin_package(&source_path)?;
+    let manifest_value: serde_json::Value = serde_json::from_str(&review.manifest_json).map_err(|error| error.to_string())?;
+    if manifest_value.get("name").and_then(|value| value.as_str()) != Some(package_id.as_str()) {
+        return Err("更新包的 Plugin name 与当前安装项不一致".to_string());
+    }
+    let app_data_dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let repository = app_data_dir.join("janet-plugins");
+    let destination = repository.join(&package_id);
+    if !destination.is_dir() {
+        return Err("本地仓库中找不到要更新的 Plugin".to_string());
+    }
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|error| error.to_string())?.as_millis();
+    let staged = repository.join(format!(".{}-staged-{}", package_id, stamp));
+    let backup = repository.join(format!(".{}-backup-{}", package_id, stamp));
+    copy_skill_package(&source, &staged)?;
+    fs::rename(&destination, &backup).map_err(|error| error.to_string())?;
+    if let Err(error) = fs::rename(&staged, &destination) {
+        let _ = fs::rename(&backup, &destination);
+        let _ = fs::remove_dir_all(&staged);
+        return Err(error.to_string());
+    }
+    fs::remove_dir_all(&backup).map_err(|error| error.to_string())?;
+    Ok(destination.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -762,6 +1105,12 @@ pub fn run() {
             save_credential,
             load_credential,
             backup_memory_database,
+            inspect_skill_package,
+            install_skill_package,
+            inspect_plugin_package,
+            verify_plugin_signature,
+            install_plugin_package,
+            update_plugin_package,
         ])
         .setup(move |app| {
             if let Ok(shortcut) = "Ctrl+Shift+J".parse::<tauri_plugin_global_shortcut::Shortcut>() {

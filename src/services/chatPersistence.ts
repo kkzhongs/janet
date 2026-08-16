@@ -29,6 +29,12 @@ interface StoredMessage {
   name?: string;
   tool_calls?: unknown[];
   tool_call_id?: string;
+  skillDraftRequirement?: string;
+  skillSuggestion?: {
+    skillId: string;
+    skillName: string;
+    request: string;
+  };
 }
 
 let dbInstance: IDBDatabase | null = null;

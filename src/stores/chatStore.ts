@@ -39,8 +39,11 @@ import { archiveConversation, archiveConversationDeletion } from "@/runtime/memo
 import { buildBuiltinMemoryPrompt, getOrCreateBuiltinMemorySnapshot } from "@/runtime/memory/hermesMemory";
 import { prefetchProviderMemory, setActiveMemoryProvider, syncMemoryProviderTurn } from "@/runtime/memory/provider";
 import { shouldInjectLongTermMemory, shouldSyncAutomaticMemory } from "@/runtime/memory/settings";
-import { parseSkillInvocation, skillSystemInstruction, validateSkillResult } from "@/runtime/skill/runtime";
+import { parseSkillInvocation, sanitizeSkillResult, skillSystemInstruction, suggestSkillForMessage, validateSkillResult } from "@/runtime/skill/runtime";
+import { finishSkillRun, startSkillRun } from "@/runtime/skill/service";
 import { defaultDailyReportPath, detectDailyReportIntent } from "@/services/dailyReport";
+import { isExplicitMcpRequest } from "@/runtime/conversation";
+import { resolveExplicitMcpInvocation } from "@/runtime/mcp";
 
 interface Conversation {
   id: string;
@@ -76,8 +79,12 @@ interface ChatState {
 }
 
 function detectNsfwIntent(content: string): boolean {
+  // Do not treat ordinary product/development terms such as "插件" as NSFW.
+  // A broad single-character match made Plugin/MCP requests accidentally select
+  // the alternate provider instead of the configured day-to-day provider.
+  const normalized = content.replace(/插件/g, "");
   return /(做爱|性爱|性欲|发情|高潮|口交|乳交|舔|操|肏|鸡巴|阴茎|阴道|肉棒|骚穴|高潮|自慰|做一下|上我|狠狠干|色情|sm|调教|后入|内射|胸交|亲热|脱光|裸照|啪|逼|贱|狗|主|奴|插|射)/i.test(
-    content
+    normalized
   );
 }
 
@@ -367,6 +374,8 @@ function conversationToStored(c: Conversation): StoredConversation {
         model: m.model,
         timestamp: m.timestamp,
         name: m.name,
+        skillDraftRequirement: m.skillDraftRequirement,
+        skillSuggestion: m.skillSuggestion,
       };
       if (m.imageUrl && !m.imageUrl.startsWith("data:image") && !m.imageUrl.startsWith("blob:")) {
         stored.imageRef = m.imageUrl;
@@ -631,10 +640,14 @@ export const useChatStore = create<ChatState>()(
           return { text: scheduleReply };
         }
 
-        const settings = useSettingsStore.getState();
+        let settings = useSettingsStore.getState();
         const manualRouteCommand = detectManualRouteCommand(content);
+        const explicitMcpRequest = !imageUrl && !imageBase64 && isExplicitMcpRequest(content);
         const dailyReportIntent = !imageUrl && !imageBase64 && !skillInvocation && !manualRouteCommand
           ? detectDailyReportIntent(content)
+          : null;
+        const skillSuggestion = !imageUrl && !imageBase64 && !skillInvocation && !manualRouteCommand && !dailyReportIntent && !explicitMcpRequest
+          ? suggestSkillForMessage(content)
           : null;
 
         const userMsg: Message = {
@@ -683,6 +696,40 @@ export const useChatStore = create<ChatState>()(
           mood_impact: 0,
         }).catch(console.error);
 
+        const explicitMcpInvocation = !imageUrl && !imageBase64
+          ? resolveExplicitMcpInvocation(content)
+          : null;
+        if (explicitMcpInvocation) {
+          const result = await executeRuntimeToolCall({
+            id: `explicit-mcp-${Date.now()}`,
+            type: "function",
+            function: {
+              name: explicitMcpInvocation.toolName,
+              arguments: JSON.stringify(explicitMcpInvocation.args),
+            },
+          }, {
+            source: "chat",
+            conversationId: conversation.id,
+            traceId: `explicit-mcp-${conversation.id}-${userMsg.id}`,
+          });
+          const assistantMsg: Message = {
+            id: `explicit-mcp-result-${Date.now()}`,
+            role: "assistant",
+            content: result.error
+              ? `MCP 工具 ${explicitMcpInvocation.displayName} 调用失败：${result.content}`
+              : `MCP 工具 ${explicitMcpInvocation.displayName} 返回：${result.content}`,
+            timestamp: Date.now(),
+          };
+          autoSaveSet((state) => ({
+            conversations: state.conversations.map((item) => item.id === conversation!.id
+              ? { ...item, messages: [...item.messages, assistantMsg], updatedAt: assistantMsg.timestamp }
+              : item),
+            isLoading: false,
+            streamingContent: "",
+          }));
+          return { text: assistantMsg.content };
+        }
+
         if (dailyReportIntent) {
           const workspacePath = settings.authorizedWorkspacePath;
           let reportReply: string;
@@ -714,6 +761,28 @@ export const useChatStore = create<ChatState>()(
             }
           }
           const assistantMsg: Message = { id: `daily-report-${Date.now()}`, role: "assistant", content: reportReply, timestamp: Date.now() };
+          autoSaveSet((state) => ({
+            conversations: state.conversations.map((item) => item.id === conversation!.id
+              ? { ...item, messages: [...item.messages, assistantMsg], updatedAt: assistantMsg.timestamp }
+              : item),
+            isLoading: false,
+            streamingContent: "",
+          }));
+          return { text: assistantMsg.content };
+        }
+
+        if (skillSuggestion) {
+          const assistantMsg: Message = {
+            id: `skill-suggestion-${Date.now()}`,
+            role: "assistant",
+            content: `我发现这个请求可能适合使用「${skillSuggestion.skill.name}」。我不会自动运行；你确认后再由它处理。`,
+            timestamp: Date.now(),
+            skillSuggestion: {
+              skillId: skillSuggestion.skill.id,
+              skillName: skillSuggestion.skill.name,
+              request: skillSuggestion.request,
+            },
+          };
           autoSaveSet((state) => ({
             conversations: state.conversations.map((item) => item.id === conversation!.id
               ? { ...item, messages: [...item.messages, assistantMsg], updatedAt: assistantMsg.timestamp }
@@ -824,11 +893,19 @@ export const useChatStore = create<ChatState>()(
           return { text: assistantMsg.content };
         }
 
-        const routingDecision = resolveModelRoute(
-          content,
-          conversation,
-          settings.nsfwRoutingEnabled
-        );
+        const routingDecision = explicitMcpRequest
+          ? {
+              routeType: "safe" as const,
+              nextRemaining: 0,
+              intimacyLevel: "none" as const,
+              peakIntensity: 0 as const,
+              afterglowTurnsRemaining: 0,
+            }
+          : resolveModelRoute(
+              content,
+              conversation,
+              settings.nsfwRoutingEnabled
+            );
 
         if (imageBase64 && !settings.visionApiKey) {
           const assistantMsg: Message = {
@@ -853,6 +930,7 @@ export const useChatStore = create<ChatState>()(
         let config;
         let selectedProvider;
         let selectedModel;
+        let activeSkillRun: Awaited<ReturnType<typeof startSkillRun>> | null = null;
 
           // 只有当且仅当当前这句话确实带有图片时，才使用视觉大模型
           // 不再受历史记录影响，防止发送纯文字时误触发 Qwen 导致 500 错误
@@ -920,6 +998,18 @@ export const useChatStore = create<ChatState>()(
             }));
             return { text: assistantMsg.content };
           }
+        }
+
+        // API keys are deliberately removed from persisted browser state and loaded
+        // asynchronously from the OS credential store. A fast first chat turn can
+        // otherwise observe the empty startup snapshot even though Settings already
+        // has a valid saved key. Retry the selected provider after hydration.
+        if (!config || (config.provider !== "ollama" && !config.apiKey)) {
+          await settings.hydrateSecrets();
+          settings = useSettingsStore.getState();
+          config =
+            settings.apiConfigs[selectedProvider] ||
+            (selectedProvider === settings.activeProvider ? settings.getActiveConfig() : null);
         }
 
         if (!config) {
@@ -1101,6 +1191,8 @@ export const useChatStore = create<ChatState>()(
           const freshModels = getModelsByProvider(selectedProvider);
           const toolConversationId = conversation.id;
           const toolTraceId = `chat-${toolConversationId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const skillRun = skillInvocation ? await startSkillRun(skillInvocation, toolConversationId, toolTraceId) : null;
+          activeSkillRun = skillRun;
           const modelSupportsTools = freshModels.some(
             (m) => m.id === selectedModel && m.supportsFunctionCalling
           );
@@ -1110,7 +1202,7 @@ export const useChatStore = create<ChatState>()(
             : undefined;
 
           if (skillInvocation) {
-            messages.unshift({ role: "system", content: skillSystemInstruction(skillInvocation) });
+            messages.unshift({ role: "system", content: await skillSystemInstruction(skillInvocation) });
           }
 
           // 如果启用了工具，在 system prompt 中注入工具使用引导（融入人设）
@@ -1134,11 +1226,15 @@ export const useChatStore = create<ChatState>()(
                 max_tokens: 1024,
                 stream: false,
                 tools: toolDefinitions,
+                tool_choice: skillInvocation && skillInvocation.allowedToolNames.length > 0 ? "required" : "auto",
               },
               (toolCall) => executeRuntimeToolCall(toolCall, {
                 source: "chat",
                 conversationId: toolConversationId,
                 traceId: toolTraceId,
+                workspaceFallbackPath: skillInvocation
+                  ? useSettingsStore.getState().authorizedWorkspacePath.replace(/^\\\\\?\\/, "").replace(/[\\/]+$/, "")
+                  : undefined,
               }),
               (tc) => {
                 const displayName = getRuntimeToolDisplayName(tc.function.name);
@@ -1236,6 +1332,10 @@ export const useChatStore = create<ChatState>()(
             fullContent += "\n\n（虽然很想给你看，但这个场景我画不出来…用文字陪你吧 💕）";
           }
 
+          if (skillInvocation) {
+            fullContent = await sanitizeSkillResult(skillInvocation, fullContent);
+          }
+
           const assistantMsg: Message = {
             id: (Date.now() + 1).toString(),
             role: "assistant",
@@ -1244,14 +1344,19 @@ export const useChatStore = create<ChatState>()(
             provider: selectedProvider,
             model: selectedModel,
             timestamp: Date.now(),
+            skillDraftRequirement: skillInvocation?.skill.id === "local-skill-creator"
+              ? skillInvocation.request
+              : undefined,
           };
           if (skillInvocation) {
             const issue = validateSkillResult(skillInvocation, assistantMsg.content);
             if (issue) assistantMsg.content += `\n\n⚠️ Skill result validation failed: ${issue}`;
+            await finishSkillRun(skillRun!, issue ? "failed" : "succeeded", assistantMsg.content, issue || undefined);
+            activeSkillRun = null;
           }
           if (settings.voiceReplyEnabled) {
             import("@/services/voiceService").then(({ speak, voiceConfigFromSettings }) =>
-              speak(fullContent, voiceConfigFromSettings(useSettingsStore.getState())).catch((error) => console.warn("语音朗读失败，不影响聊天：", error))
+              speak(assistantMsg.content, voiceConfigFromSettings(useSettingsStore.getState())).catch((error) => console.warn("语音朗读失败，不影响聊天：", error))
             );
           }
 
@@ -1340,6 +1445,10 @@ export const useChatStore = create<ChatState>()(
 
           return { text: fullContent, imagePath: assistantImageUrl };
         } catch (error) {
+          if (activeSkillRun) {
+            const reason = error instanceof Error ? error.message : String(error);
+            await finishSkillRun(activeSkillRun, "failed", reason, reason).catch((auditError) => console.warn("[Skill] failed to finalize audit", auditError));
+          }
           console.error("发送消息失败:", error);
           let errorText = `❌ 请求失败: ${error instanceof Error ? error.message : "未知错误"}`;
           if (error instanceof Error && error.message.includes("data_inspection_failed")) {
@@ -1402,6 +1511,8 @@ export async function initChatStore() {
         model: m.model,
         timestamp: m.timestamp,
         name: m.name,
+        skillDraftRequirement: m.skillDraftRequirement,
+        skillSuggestion: m.skillSuggestion,
       }));
       return {
         id: s.id,

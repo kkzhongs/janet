@@ -1,7 +1,8 @@
 ﻿# Janet 虚拟生命体 - 项目需求文档
 
 > 本文档用于外部 AI 工具快速理解项目架构与需求，便于协作开发。
-> 项目路径：`f:\janet\Janet`
+> 项目路径：`G:\F\janet\janet`
+> **历史需求基线：** Skill 与 Workflow 已从“后期设想”进入受控运行时；当前实现边界以 `docs/RUNTIME_STATUS.md` 为准。
 > 创建日期：2026-05-08
 
 ---
@@ -56,8 +57,8 @@ f:\janet\Janet
 │   │   ├── MomentsPage.tsx     # 朋友圈页
 │   │   ├── MemoryPage.tsx      # 记忆管理页
 │   │   ├── SettingsPage.tsx    # 设置页
-│   │   ├── SkillsPage.tsx      # 技能系统页（后期）
-│   │   ├── WorkflowPage.tsx    # 工作流编辑器（后期）
+│   │   ├── SkillsPage.tsx      # 技能系统页（已实现受控运行）
+│   │   ├── WorkflowPage.tsx    # 工作流编辑器与 V2 执行入口
 │   │   └── AppsPage.tsx        # 应用集成页（后期）
 │   ├── components/
 │   │   ├── Layout.tsx          # 整体布局
@@ -69,8 +70,8 @@ f:\janet\Janet
 │   │   ├── socialStore.ts      # 朋友圈系统
 │   │   ├── settingsStore.ts    # 应用设置
 │   │   ├── memoryStore.ts      # 记忆系统
-│   │   ├── skillStore.ts       # 技能系统（后期）
-│   │   └── workflowStore.ts    # 工作流系统（后期）
+│   │   ├── skillStore.ts       # 技能系统状态
+│   │   └── workflowStore.ts    # 工作流系统状态
 │   ├── engine/                 # 核心引擎
 │   │   ├── lifeEngine.ts       # 自主生活引擎
 │   │   └── thoughtChain.ts     # 思考链系统
@@ -323,15 +324,15 @@ MemoryPage ────► memoryStore (记忆数据)
 | 小红书动态 | 类似朋友圈但风格不同 |
 | 深色模式 | UI 主题切换 |
 
-### Phase 5：后期功能（低优先级，暂不开发）
+### Phase 5：后续扩展（低优先级）
 
 | 任务 | 说明 |
 |------|------|
-| 工具调用 | 查天气、定外卖、搜索等 |
-| 操控电脑 | 文件管理、应用操作等 |
-| 工作流编排 | 复杂的多步骤任务 |
+| 工具调用 | 已实现受控工具 Runtime；后续扩展外部服务 |
+| 操控电脑 | 已实现受限本地文件/系统能力；高风险操作仍须确认 |
+| 工作流编排 | 已实现 Workflow V2；后续扩展触发器、并行与复杂重试 |
 | 应用集成 | 第三方应用接入 |
-| 技能系统 | 可扩展的技能框架 |
+| 技能系统 | 已实现本地/GitHub 导入、生成、执行、更新与恢复 |
 
 ---
 
@@ -343,8 +344,8 @@ MemoryPage ────► memoryStore (记忆数据)
 | `/moments` | MomentsPage | 朋友圈 | 核心 |
 | `/memory` | MemoryPage | 记忆管理 | 核心 |
 | `/settings` | SettingsPage | API 设置等 | 核心 |
-| `/skills` | SkillsPage | 技能系统 | 后期 |
-| `/workflows` | WorkflowPage | 工作流编辑器 | 后期 |
+| `/skills` | SkillsPage | 受控 Skill 仓库与执行入口 | 已实现 |
+| `/workflows` | WorkflowPage | Workflow V2 编辑与执行入口 | 已实现 |
 | `/apps` | AppsPage | 应用集成 | 后期 |
 
 ---
@@ -399,7 +400,7 @@ System Prompt = 人格设定 + 当前上下文 + [思考链] + [记忆摘要] + 
 如果你是外部 AI 工具，需要：
 
 1. **理解人设**：先阅读 `docs/persona.md`，了解徐文静的完整人格
-2. **理解阶段目标**：当前聚焦聊天体验的"活人感"，不要做工具/操控等后期功能
+2. **理解当前能力边界**：先阅读 `docs/RUNTIME_STATUS.md`；不得绕过工具权限、确认、审计或默认 Shell 禁令
 3. **查看类型**：阅读 `src/stores/personaStore.ts` 的类型定义
 4. **遵循架构**：新增功能时，优先在对应 store 中定义状态，在 engine 中实现逻辑，在 pages 中实现 UI
 5. **保持风格**：UI 使用 Tailwind，状态使用 Zustand，遵循现有代码风格
@@ -407,5 +408,5 @@ System Prompt = 人格设定 + 当前上下文 + [思考链] + [记忆摘要] + 
 
 ---
 
-*文档版本：v3.0*
-*最后更新：2026-05-10*
+*文档版本：v3.1*
+*最后更新：2026-08-15*

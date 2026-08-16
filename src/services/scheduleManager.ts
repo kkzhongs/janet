@@ -162,7 +162,9 @@ export function detectScheduleIntent(text: string): { isSchedule: boolean; clean
 
   for (const pattern of datePatterns) {
     if (pattern.test(trimmed)) {
-      const hasReminder = /提醒|记|别忘了|不要忘/.test(trimmed);
+      // A bare "记" is far too broad: "会议记录" must remain normal chat
+      // so a relevant Skill can be suggested instead of creating a schedule.
+      const hasReminder = /(提醒我|提醒|别忘|不要忘|记得在|帮我记下|帮我记住)/.test(trimmed);
       if (hasReminder) {
         return { isSchedule: true, cleanContent: trimmed };
       }

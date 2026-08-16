@@ -26,6 +26,14 @@ export interface Message {
   name?: string;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
+  /** A reviewed design can be handed to the Skill-draft screen; it is never an installed package. */
+  skillDraftRequirement?: string;
+  /** A normal chat turn may recommend an installed Skill, but never runs it automatically. */
+  skillSuggestion?: {
+    skillId: string;
+    skillName: string;
+    request: string;
+  };
 }
 
 export interface ChatMessage {
@@ -53,6 +61,8 @@ export interface ChatCompletionRequest {
   max_tokens?: number;
   stream?: boolean;
   tools?: ToolDefinition[];
+  /** Explicit Skill runs may require at least one declared tool call. */
+  tool_choice?: "auto" | "required";
 }
 
 export interface ToolDefinition {

@@ -44,6 +44,7 @@
         { "url": "http://ip-api.com/**" },
         { "url": "https://api.open-meteo.com/**" },
         { "url": "https://api.github.com/**" },
+        { "url": "https://raw.githubusercontent.com/**" },
         { "url": "https://www.qbitai.com/**" },
         { "url": "https://www.tmtpost.com/**" },
         { "url": "https://api.duckduckgo.com/**" },
@@ -82,7 +83,11 @@
     },
     {
       "identifier": "fs:allow-remove",
-      "allow": [{ "path": "$APPDATA/voice-cache/**" }]
+      "allow": [
+        { "path": "$APPDATA/voice-cache/**" },
+        { "path": "$APPDATA/janet-skills/**" },
+        { "path": "$APPDATA/janet-plugins/**" }
+      ]
     },
     {
       "identifier": "fs:allow-stat",

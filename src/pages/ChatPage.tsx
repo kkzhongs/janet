@@ -13,6 +13,13 @@ import { emitPetEvent } from "@/runtime/pet/petEventBus";
 import { useNavigate } from "react-router-dom";
 import { speak, stopVoice, voiceConfigFromSettings } from "@/services/voiceService";
 import { useSettingsStore } from "@/stores/settingsStore";
+import { useSkillStore } from "@/stores/skillStore";
+
+function recoverSkillDraftRequirement(messages: Array<{ role: string; content: string }>, index: number, content: string): string | undefined {
+  if (!/(技能名称|Skill|默认提示词|展示名称)/i.test(content)) return undefined;
+  const source = messages.slice(0, index).reverse().find((message) => message.role === "user" && /^使用技能\s+skill-creator\s*[：:]/.test(message.content));
+  return source?.content.match(/^使用技能\s+skill-creator\s*[：:]\s*([\s\S]+)$/)?.[1]?.trim() || undefined;
+}
 
 export default function ChatPage() {
   const navigate = useNavigate();
@@ -305,7 +312,7 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full min-h-0">
       {/* 左侧对话列表 */}
       <div className="w-64 bg-white border-r border-gray-200 flex flex-col">
         <div className="p-3">
@@ -353,7 +360,7 @@ export default function ChatPage() {
       </div>
 
       {/* 右侧聊天区域 */}
-      <div className="flex-1 flex flex-col">
+      <div className="flex min-h-0 flex-1 flex-col">
         {/* 顶部状态栏 - 生命体信息 */}
         <header className="flex items-center justify-between px-6 py-3 bg-white border-b border-gray-200">
           <div className="flex items-center gap-3">
@@ -397,7 +404,7 @@ export default function ChatPage() {
         </header>
 
         {/* 消息区域 */}
-        <div className="flex-1 overflow-y-auto scrollbar-thin px-4 py-4 space-y-4">
+        <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin px-4 py-4 space-y-4">
           {/* 欢迎消息 */}
           {messages.length === 0 && (
             <div className="text-center py-12">
@@ -425,6 +432,9 @@ export default function ChatPage() {
             const actualContent = toolCallMatch ? toolCallMatch[2] : textContent;
 
             const blocks = isUser ? [{ type: 'text', content: msg.content }] : splitMessageBlocks(actualContent);
+            const skillDraftRequirement = msg.skillDraftRequirement || (!isUser
+              ? recoverSkillDraftRequirement(messages, index, actualContent)
+              : undefined);
 
             let assistantImageSrc: string | null = null;
             if (!isUser && msg.imageUrl) {
@@ -575,6 +585,35 @@ export default function ChatPage() {
                     </div>
                   );
                 })}
+                {!isUser && skillDraftRequirement && (
+                  <div className="ml-11 mt-1 rounded-lg border border-violet-200 bg-violet-50 p-2">
+                    <p className="mb-1 text-xs text-violet-800">设计已完成。生成草稿前仍可由你审查，安装需再次确认。</p>
+                    <button
+                      onClick={() => {
+                        useSkillStore.getState().setPendingDraftRequirement(skillDraftRequirement);
+                        navigate("/skills");
+                      }}
+                      className="rounded-lg border border-violet-300 bg-violet-50 px-3 py-2 text-sm text-violet-800 hover:bg-violet-100"
+                    >
+                      生成可审查的 SKILL.md 草稿
+                    </button>
+                  </div>
+                )}
+                {!isUser && msg.skillSuggestion && (
+                  <div className="ml-11 mt-1 rounded-lg border border-cyan-200 bg-cyan-50 p-2">
+                    <p className="mb-1 text-xs text-cyan-900">
+                      建议使用 Skill「{msg.skillSuggestion.skillName}」。它尚未运行，也没有调用任何工具。
+                    </p>
+                    <button
+                      onClick={() => {
+                        void sendMessage(`使用技能 ${msg.skillSuggestion!.skillName}：${msg.skillSuggestion!.request}`);
+                      }}
+                      className="rounded-lg border border-cyan-300 bg-white px-3 py-2 text-sm text-cyan-800 hover:bg-cyan-100"
+                    >
+                      使用此 Skill
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}

@@ -10,6 +10,7 @@ import { createConversationTask, routeConversation } from "./router";
 
 const weatherQuery = "\u4eca\u5929\u676d\u5dde\u5929\u6c14\u600e\u4e48\u6837";
 const chatQuery = "\u966a\u6211\u804a\u4e00\u4f1a\u513f\u5427";
+const explicitMcpQuery = "\u8bf7\u8c03\u7528 MCP \u5de5\u5177 Plugin Echo MCP \u7684 echo\uff0c\u6587\u672c\uff1aJanet \u63d2\u4ef6\u9a8c\u6536";
 const organizeDownloads = "\u5e2e\u6211\u6574\u7406\u4e0b\u8f7d\u6587\u4ef6\u5939";
 const reportRequest = "\u751f\u6210\u672c\u5468\u5de5\u4f5c\u603b\u7ed3\u62a5\u544a";
 const workspaceDraftRequest =
@@ -19,6 +20,7 @@ describe("Conversation Router", () => {
   it("keeps ordinary chat and simple live queries on the chat path", () => {
     expect(routeConversation(weatherQuery)).toEqual({ kind: "chat", reason: "simple_query" });
     expect(routeConversation(chatQuery)).toEqual({ kind: "chat", reason: "default" });
+    expect(routeConversation(explicitMcpQuery)).toEqual({ kind: "chat", reason: "explicit_mcp" });
   });
 
   it("routes explicit workspace work and artifact requests to a task", () => {

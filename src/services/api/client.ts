@@ -409,6 +409,12 @@ export class AIAPIClient {
 
     for (let round = 0; round < maxRounds; round++) {
       currentRequest.messages = messages;
+      // A Skill may require a tool on its first turn. Once tool results are in
+      // the conversation, allow the model to finish in natural language instead
+      // of forcing an endless sequence of calls or provider-specific markup.
+      if (round > 0 && currentRequest.tool_choice === "required") {
+        currentRequest.tool_choice = "auto";
+      }
       const result = await this.chatCompleteRaw(currentRequest);
 
       if (!result.tool_calls || result.tool_calls.length === 0) {

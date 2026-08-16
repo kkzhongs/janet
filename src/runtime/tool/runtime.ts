@@ -42,6 +42,31 @@ function validateArgs(tool: RuntimeTool, args: unknown): string | null {
   return null;
 }
 
+/**
+ * Models sometimes submit "current workspace" rather than the literal path.
+ * For an explicit Skill run we resolve that only for read-only directory tools;
+ * writes and arbitrary absolute paths remain subject to the normal policy.
+ */
+function applySkillWorkspaceFallback(
+  name: string,
+  args: Record<string, unknown>,
+  context: ToolRuntimeContext,
+): Record<string, unknown> {
+  if (!context.workspaceFallbackPath || !["list_dir", "file_search"].includes(name)) return args;
+  const key = name === "list_dir" ? "path" : "dir";
+  const requested = args[key];
+  const root = context.workspaceFallbackPath.replace(/^\\\\\?\\/, "").replace(/[\\/]+$/, "").toLowerCase();
+  const normalizedRequested = typeof requested === "string"
+    ? requested.trim().replace(/^\\\\\?\\/, "").replace(/\//g, "\\").replace(/[\\/]+$/, "").toLowerCase()
+    : "";
+  // The Skill is declared to inspect the authorized workspace. Any placeholder,
+  // missing value, or out-of-scope path therefore resolves to that safe root.
+  if (normalizedRequested !== root && !normalizedRequested.startsWith(`${root}\\`)) {
+    return { ...args, [key]: context.workspaceFallbackPath };
+  }
+  return args;
+}
+
 async function requestConfirmation(tool: RuntimeTool, args: Record<string, unknown>): Promise<boolean> {
   // Reversible local memory curation follows Hermes' autonomous memory-tool
   // model. It is explicitly marked `never`; destructive and external actions
@@ -142,6 +167,7 @@ export async function executeRuntimeTool(
   toolCallId: string = `tool-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 ): Promise<ToolResult> {
   const startedAt = Date.now();
+  args = applySkillWorkspaceFallback(name, args, context);
   const tool = getRuntimeTool(name);
 
   if (!tool) {

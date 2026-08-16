@@ -1,0 +1,17 @@
+{
+  "name": "workspace-notes-plugin",
+  "displayName": "Workspace Notes Plugin",
+  "version": "0.2.0",
+  "description": "A reviewed update fixture that keeps the same read-only workspace permission.",
+  "skills": ["skills/workspace-notes"],
+  "permissions": ["workspace.read"],
+  "ui": [
+    {
+      "id": "list-workspace-notes",
+      "title": "列出工作区文件（新版）",
+      "description": "在聊天中运行此 Plugin 的只读工作区检查 Skill。",
+      "skill": "workspace-notes",
+      "prompt": "列出当前授权工作区中的文件，并报告这是 Plugin 更新后的验收"
+    }
+  ]
+}

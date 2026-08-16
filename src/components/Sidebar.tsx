@@ -10,6 +10,7 @@ import {
   Cat,
   ListChecks,
   GitBranch,
+  Boxes,
 } from "lucide-react";
 import { togglePetWindow } from "@/services/petBridge";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -23,6 +24,7 @@ const navItems = [
   { path: "/settings", icon: Settings, label: "设置" },
   { path: "/agent-tasks", icon: ListChecks, label: "智能体任务" },
   { path: "/workflows", icon: GitBranch, label: "工作流" },
+  { path: "/plugins", icon: Boxes, label: "插件" },
 ];
 
 export default function Sidebar() {

@@ -2,11 +2,11 @@
 
 **状态：执行基线**  
 **目标：** 先把 Janet 做成一个能安全、可追踪地完成真实任务的单智能体；在执行闭环稳定后，再升级记忆系统。  
-**不做：** 多 Agent、工作流编排器、技能市场、开放式任意 Shell 执行、自动化高风险外部提交。
+**不做：** 多 Agent、开放式任意 Shell 执行、自动化高风险外部提交。Workflow V2 与本地 Skill 仓库已在受控边界内实现，仍不扩展为开放式技能市场。
 
 ## 当前进度
 
-- [x] Phase 0.1：通用 `exec` 已从模型工具目录移除；桥接实现保留但不对模型暴露。
+- [x] Phase 0.1：通用 `exec` 已从模型工具目录、前端适配器与本地桥接路由中完全移除。
 - [x] Phase 0.2：现有 Tool Runtime 已具备统一超时、`taskId`/`traceId` 上下文与 SQLite 审计字段。
 - [x] Phase 0.3：已补齐工具注册表、权限矩阵与决策记录，作为后续 Tool、Skill、MCP 接入的审查基线。
 - [x] Phase 0.4：已建立 Vitest/lint 与 Tool Runtime 自动化测试基线；首批测试覆盖工具目录与超时审计。
@@ -164,7 +164,7 @@ V1 只支持本地 stdio MCP server，不自动安装、不自动启动未知 se
 
 **交付：** 可回归的基础工程和受控工具目录。
 
-1. 将现有通用 `exec` 从模型可见工具中移除；保留桥接代码仅供后续受控适配器复用。
+1. 将现有通用 `exec` 从模型工具目录、前端适配器与本地桥接中完全移除；后续能力只能通过受控适配器新增。
 2. 为所有现有工具补齐 schema、风险等级、timeout、日志中的 `taskId` 与 `traceId`。
 3. 建立 `docs/agent/`：工具注册表、权限矩阵、决策记录。
 4. 配置 Vitest 与最小 lint；为 Tool Runtime 编写单测。
@@ -255,7 +255,7 @@ V1 只支持本地 stdio MCP server，不自动安装、不自动启动未知 se
 
 | 暂缓项 | 允许启动条件 |
 |---|---|
-| Workflow executor | 至少 3 个真实 Skill 重复出现相同的确定性步骤 |
+| Workflow executor | **已完成 Workflow V2**；后续仅在有真实重复场景时扩展并行、触发器和复杂重试 |
 | Planner + Executor 双 Agent | 单 Agent 在评测集中稳定，且复杂任务确有规划质量瓶颈 |
 | Critic / reviewer Agent | 有可量化的失败样本，且规则校验无法覆盖 |
 | 远程 MCP / OAuth | 安全存储、授权撤销、外部写确认和审计均已上线 |

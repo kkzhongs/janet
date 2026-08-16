@@ -34,7 +34,6 @@ Only entries in the Tool Runtime registry can be advertised to a model. Every en
 | `system_info` | Reads OS/CPU/memory information | read | system | no | 15 s | enabled |
 | `system_uptime` | Reads system uptime | read | system | no | 15 s | enabled |
 | `screen_size` | Reads display resolution | read | system | no | 15 s | enabled |
-| `exec` | Arbitrary command execution | execute | none | n/a | 15 s | **disabled: never model-visible** |
 
 ## Audit contract
 
@@ -44,7 +43,6 @@ Each attempt must write `tool_execution_log` with: tool name, source, risk, stat
 
 | Capability | Registration state | Rule |
 |---|---|---|
-| Built-in Skills | not executable yet | Existing `skillStore` records are UI/prompt metadata, not Tool Runtime registrations. |
-| Custom Skills | not executable yet | Must first implement a versioned manifest, schemas, allowed-tools list, confirmation policy and result validator. |
+| Built-in Skills | executable through chat | Explicit syntax `使用技能 <技能 ID 或名称>：<请求>` resolves Manifest v1, validates input, restricts model-visible tools to `allowedTools`, inherits Tool Runtime confirmation, validates output, and writes `skill_run` audit records. |
+| Custom Skills | executable when installed and valid | A custom Skill must provide (or safely inherit) Manifest v1: schemas, allowed-tools list, tool-inherited confirmation, and output validation. Invalid manifests are rejected before model invocation. |
 | MCP servers | not installed | V1 will permit only explicitly enabled local stdio servers mapped into this registry. |
-

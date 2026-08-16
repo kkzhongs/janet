@@ -1,0 +1,14 @@
+{
+  "name": "signed-workspace-notes",
+  "displayName": "Signed Workspace Notes",
+  "version": "1.0.0",
+  "description": "A signed read-only Plugin fixture used to verify author trust.",
+  "skills": ["skills/signed-workspace"],
+  "permissions": ["workspace.read"],
+  "signature": {
+    "algorithm": "ed25519",
+    "keyId": "janet-fixture-2026",
+    "publicKey": "AbeP8YyChnD2cHg34lhtmM6Dss2nuvcl20RTDAZNaOM=",
+    "value": "OgUF8O2Ma36HewbiXTrN/96Et0H9HaIs+W/jBrcW414u6THFqKKEyv2JlvHMoMC72HV1fBy6jBJhyQvU3wV1DQ=="
+  }
+}

@@ -1,5 +1,7 @@
 # 04. 模块地图
 
+> **历史交接快照（2026-05）：** `src/runtime/skill/` 与 `src/runtime/workflow/` 已落地；本文对 `skillStore`、`workflowStore` 的“占位层”判断仅代表当时状态。当前入口见 `docs/RUNTIME_STATUS.md`。
+
 ## 1. 顶层目录概览
 
 ### `docs/`
@@ -206,15 +208,10 @@ Tauri/Rust 侧配置与能力。
 - 存储技能数据
 - 管理安装/卸载状态
 
-性质判断：
+当前状态：
 
-- 当前只是“技能配置层”
-
-缺失：
-
-- 运行时
-- 执行协议
-- 输入输出定义
+- `skillStore` 负责安装状态与页面状态。
+- `src/runtime/skill/` 提供 Manifest v1、执行协议、输入输出校验、GitHub 生命周期与审计接入。
 
 ---
 
@@ -224,14 +221,10 @@ Tauri/Rust 侧配置与能力。
 
 - 存储工作流结构
 
-性质判断：
+当前状态：
 
-- 当前只是“工作流编辑层”
-
-缺失：
-
-- workflow runtime
-- 节点执行能力
+- `workflowStore` 仍负责工作流结构与编辑状态。
+- 执行由 `src/runtime/workflow/executor.ts` 与 `repository.ts` 承担，支持运行记录、AI 判断、条件分支与确认后续跑。
 
 ---
 
@@ -332,7 +325,7 @@ Tauri/Rust 侧配置与能力。
 
 - `personaStore + life/social/diary/dayScript` 是“灵魂层”
 - `chatStore + promptBuilder` 是“当前主控制层”
-- `skillStore + workflowStore` 是“未来能力的占位层”
+- `skillStore + workflowStore` 是运行时能力的状态与编辑入口；执行逻辑位于 `src/runtime/skill/` 和 `src/runtime/workflow/`。
 
 后续真正要补的是：
 

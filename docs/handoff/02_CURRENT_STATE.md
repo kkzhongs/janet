@@ -1,5 +1,7 @@
 # 02. 当前代码状态
 
+> **历史快照说明（2026-08-13）：** 本文以下“Skills / Workflow 只是 UI”的旧判断已失效。当前状态以 `docs/RUNTIME_STATUS.md` 和 `docs/agent/TOOL_REGISTRY.md` 为准。
+
 ## 1. 当前项目技术栈
 
 - 桌面框架：Tauri v2
@@ -92,18 +94,18 @@
 - 技能中心 UI
 - 安装/卸载/创建技能的本地状态
 
+当前已有：
+
+- Manifest v1、输入/输出 schema、工具 allowlist 与 Tool Runtime 继承确认
+- 显式聊天调用、模型工具限制、结果校验与 `skill_run` 审计
+
 当前缺失：
 
-- skill runtime
-- skill registry
-- skill executor
-- 参数 schema
-- 结果 schema
-- 聊天链路中的 skill 调用入口
+- 非聊天触发、可视化编排、发布/回滚工作台
 
 结论：
 
-**目前 skills 还不是一个真正可执行的能力系统。**
+**当前 Skills 已是受控的聊天运行能力。**
 
 ### 3.2 Workflow
 
@@ -113,17 +115,18 @@
 - workflow 编辑 UI
 - 节点与边模型
 
+当前已有：
+
+- 工作流 V2 执行器、节点协议、上下文、SQLite 运行记录与失败收尾
+- AI 判断、条件分支及写入确认后的断点续跑
+
 当前缺失：
 
-- workflow executor
-- 节点运行协议
-- 上下文传递
-- 日志和失败处理
-- 与聊天/技能/工具的打通
+- 可视化编辑、事件/定时触发、并行与发布/回滚
 
 结论：
 
-**目前 workflow 是可视化外壳，不是执行引擎。**
+**当前 Workflow 已具备受控执行引擎。**
 
 ### 3.3 Tool Calling
 

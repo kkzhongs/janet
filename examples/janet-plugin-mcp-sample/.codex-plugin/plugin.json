@@ -1,0 +1,17 @@
+{
+  "name": "plugin-echo-demo",
+  "displayName": "Plugin Echo Demo",
+  "version": "0.1.0",
+  "description": "A reviewed local MCP sample. It exposes only a read-only echo tool after explicit activation.",
+  "mcpServers": [
+    {
+      "id": "echo",
+      "name": "Plugin Echo MCP",
+      "command": "node",
+      "args": ["scripts/echo-server.mjs"],
+      "risk": "read",
+      "allowedTools": ["echo"]
+    }
+  ],
+  "permissions": ["network.none"]
+}

@@ -20,6 +20,8 @@ export interface ToolRuntimeContext {
   traceId?: string;
   /** Only task controls may set this for a verified, allowlisted write approval. */
   approvedConfirmationId?: string;
+  /** Skill runs may resolve a non-absolute read request to the user-selected workspace root. */
+  workspaceFallbackPath?: string;
 }
 
 export interface RuntimeTool {

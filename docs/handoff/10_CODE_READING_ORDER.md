@@ -1,5 +1,7 @@
 # 10. 代码阅读顺序
 
+> **历史阅读顺序（2026-05）：** 阅读运行能力时，应优先查看 `src/runtime/task/`、`src/runtime/tool/`、`src/runtime/skill/` 与 `src/runtime/workflow/`，再查看 Store 与页面。
+
 > 本文件的目的不是列出所有文件，而是告诉接手者：如果要快速进入开发状态，应该按什么顺序读代码，以及每一步在找什么。
 
 ---
@@ -14,7 +16,7 @@
 2. Prompt 与人格层
 3. 数据与记忆层
 4. 生活化引擎
-5. 技能与 workflow 占位层
+5. 技能与 Workflow Runtime
 
 原因：
 
@@ -229,7 +231,7 @@
 
 ---
 
-## 6. 第五组：读未来能力占位层
+## 6. 第五组：读 Skill 与 Workflow Runtime
 
 ### 13. `src/stores/skillStore.ts`
 
@@ -271,7 +273,7 @@
 
 目标：
 
-- 判断后续 workflow runtime 如何与之对接
+- 理解工作流 UI 如何调用现有 `src/runtime/workflow/executor.ts`
 
 ---
 
