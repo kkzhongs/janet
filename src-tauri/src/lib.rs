@@ -499,6 +499,13 @@ fn shutdown_voice_service() {
 
 const CREDENTIAL_SERVICE: &str = "janet-desktop";
 
+fn credential_is_missing(error: &keyring::Error) -> bool {
+    let message = error.to_string().to_lowercase();
+    // Different Windows credential backends use either wording.  Both mean
+    // the desired final state is "no stored value", not a fatal error.
+    message.contains("not found") || message.contains("no matching credential")
+}
+
 fn credential_entry(name: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(CREDENTIAL_SERVICE, name).map_err(|error| error.to_string())
 }
@@ -513,7 +520,7 @@ fn save_credential(name: String, value: String) -> Result<(), String> {
             .delete_credential()
             .or_else(|error| {
                 // Removing a missing credential is equivalent to the desired final state.
-                if error.to_string().to_lowercase().contains("not found") {
+                if credential_is_missing(&error) {
                     Ok(())
                 } else {
                     Err(error)
@@ -533,7 +540,7 @@ fn load_credential(name: String) -> Result<Option<String>, String> {
     }
     match credential_entry(&name)?.get_password() {
         Ok(value) => Ok(Some(value)),
-        Err(error) if error.to_string().to_lowercase().contains("not found") => Ok(None),
+        Err(error) if credential_is_missing(&error) => Ok(None),
         Err(error) => Err(error.to_string()),
     }
 }
