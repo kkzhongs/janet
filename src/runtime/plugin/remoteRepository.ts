@@ -24,6 +24,7 @@ const ROOT = "janet-plugin-remote";
 const TRUST = "trusted-sources.json";
 const MAX_FILES = 200;
 const MAX_BYTES = 5 * 1024 * 1024;
+const FETCH_ATTEMPTS = 3;
 async function root() { return join(await appDataDir(), ROOT); }
 async function trustPath() { return join(await root(), TRUST); }
 function safeId(value: string) { return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) && value.length <= 64; }
@@ -46,7 +47,20 @@ async function fetchRemoteFile(url: string) {
     const token = await loadPluginRemoteGitHubToken();
     if (token) headers.Authorization = `Bearer ${token}`;
   }
-  return nativeFetch(url, Object.keys(headers).length ? { headers } : undefined);
+  let lastError: unknown;
+  // Artifact downloads are read-only and hash-checked below. Retrying a
+  // transient native HTTP failure therefore cannot duplicate an action or
+  // weaken the registry/author trust boundaries.
+  for (let attempt = 1; attempt <= FETCH_ATTEMPTS; attempt += 1) {
+    try {
+      return await nativeFetch(url, Object.keys(headers).length ? { headers } : undefined);
+    } catch (error) {
+      lastError = error;
+      if (attempt < FETCH_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, attempt * 350));
+    }
+  }
+  const message = lastError instanceof Error ? lastError.message : String(lastError || "unknown error");
+  throw new Error(`远程下载失败（已重试 ${FETCH_ATTEMPTS} 次）：${message}`);
 }
 
 async function loadTrust(): Promise<Record<string, Trust>> {
