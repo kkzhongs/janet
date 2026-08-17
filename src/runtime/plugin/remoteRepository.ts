@@ -35,6 +35,15 @@ function isGitHubDownloadHost(url: string) {
   try { return ["api.github.com", "raw.githubusercontent.com", "github.com"].includes(new URL(url).hostname.toLowerCase()); }
   catch { return false; }
 }
+function githubContentsApiUrl(rawUrl: string) {
+  const parsed = new URL(rawUrl);
+  if (parsed.hostname.toLowerCase() !== "raw.githubusercontent.com") return null;
+  const [owner, repo, ref, ...path] = parsed.pathname.split("/").filter(Boolean);
+  if (!owner || !repo || !ref || !path.length) return null;
+  const endpoint = new URL(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path.map(encodeURIComponent).join("/")}`);
+  endpoint.searchParams.set("ref", ref);
+  return endpoint.toString();
+}
 
 /**
  * GitHub credentials are fetched from the OS vault only for GitHub hosts.
@@ -45,7 +54,18 @@ async function fetchRemoteFile(url: string) {
   const headers: Record<string, string> = {};
   if (isGitHubDownloadHost(url)) {
     const token = await loadPluginRemoteGitHubToken();
-    if (token) headers.Authorization = `Bearer ${token}`;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+      // Private GitHub raw URLs sometimes reset in the Windows native HTTP
+      // stack. The Contents endpoint is the documented authenticated route;
+      // it returns the same bytes when this media type is requested.
+      const contentsApi = githubContentsApiUrl(url);
+      if (contentsApi) {
+        headers.Accept = "application/vnd.github.raw+json";
+        headers["X-GitHub-Api-Version"] = "2022-11-28";
+        url = contentsApi;
+      }
+    }
   }
   let lastError: unknown;
   // Artifact downloads are read-only and hash-checked below. Retrying a
