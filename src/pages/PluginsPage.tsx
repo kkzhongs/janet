@@ -27,6 +27,7 @@ import { activatePluginMcp } from "@/runtime/plugin/mcpRuntime";
 import { useChatStore } from "@/stores/chatStore";
 import { useNavigate } from "react-router-dom";
 import { downloadRemotePluginCandidate, inspectRemotePluginSource, trustRemotePluginSource, type RemoteSourceReview } from "@/runtime/plugin/remoteRepository";
+import { savePluginRemoteGitHubToken } from "@/services/credentialStore";
 
 export default function PluginsPage() {
   const navigate = useNavigate();
@@ -38,6 +39,7 @@ export default function PluginsPage() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [remoteUrl, setRemoteUrl] = useState("");
+  const [remoteGitHubToken, setRemoteGitHubToken] = useState("");
   const [remoteSource, setRemoteSource] = useState<RemoteSourceReview | null>(null);
 
   const signatureLabel = (signature?: PluginSignatureStatus) => {
@@ -80,6 +82,13 @@ export default function PluginsPage() {
     if (!remoteSource) return;
     try { setRemoteSource(await trustRemotePluginSource(remoteSource)); setNotice("已信任仓库发布密钥；每次插件安装和更新仍需审核。"); }
     catch (error) { setNotice(`无法信任远程仓库：${error instanceof Error ? error.message : String(error)}`); }
+  };
+  const saveRemoteGitHubToken = async () => {
+    try {
+      await savePluginRemoteGitHubToken(remoteGitHubToken);
+      setRemoteGitHubToken("");
+      setNotice("已将 GitHub 只读访问令牌保存到系统凭据库；它只会发送给 GitHub 官方域名，不会写入仓库、插件或日志。");
+    } catch (error) { setNotice(`无法保存 GitHub 访问令牌：${error instanceof Error ? error.message : String(error)}`); }
   };
   const reviewRemoteRelease = async (release: RemoteSourceReview["registry"]["plugins"][number]) => {
     if (!remoteSource) return;
@@ -205,6 +214,8 @@ export default function PluginsPage() {
           <h2 className="font-medium text-violet-950">可信远程仓库</h2>
           <p className="mt-1 text-xs text-violet-800">仅接受 HTTPS、带 Ed25519 签名的仓库索引。信任仓库只允许下载声明的字节；每个 Plugin 仍须验证作者签名并由你确认安装或更新。</p>
           <div className="mt-3 flex gap-2"><input value={remoteUrl} onChange={(event) => setRemoteUrl(event.target.value)} placeholder="https://example.com/janet-plugin-registry.json" className="min-w-0 flex-1 rounded-lg border border-violet-200 bg-white px-3 py-2 text-xs" /><button onClick={() => void reviewRemoteSource()} className="rounded-lg bg-violet-600 px-3 py-2 text-xs text-white">审查仓库</button></div>
+          <div className="mt-2 flex gap-2"><input type="password" autoComplete="new-password" value={remoteGitHubToken} onChange={(event) => setRemoteGitHubToken(event.target.value)} placeholder="私有 GitHub 仓库：Fine-grained 只读访问令牌（Contents: Read-only）" className="min-w-0 flex-1 rounded-lg border border-violet-200 bg-white px-3 py-2 text-xs" /><button onClick={() => void saveRemoteGitHubToken()} className="rounded-lg border border-violet-300 bg-white px-3 py-2 text-xs text-violet-800">保存令牌</button></div>
+          <p className="mt-1 text-xs text-violet-700">仅在私有 GitHub 源需要时填写。令牌保存到 Windows 凭据管理器；留空并保存可移除它。Janet 仅会把它附加到 github.com、api.github.com 与 raw.githubusercontent.com 的下载请求。</p>
           {remoteSource && <div className="mt-3 rounded-lg border border-violet-200 bg-white p-3 text-xs text-violet-950"><div className="flex items-center justify-between gap-3"><div><b>{remoteSource.registry.name}</b> · {remoteSource.registry.sourceId}<br /><span className={remoteSource.signature.state === "trusted" ? "text-emerald-700" : "text-amber-800"}>仓库签名：{remoteSource.signature.state === "trusted" ? `已信任（${remoteSource.signature.keyId}）` : remoteSource.signature.state === "valid-untrusted" ? `有效但待信任（${remoteSource.signature.keyId}）` : `不可用（${remoteSource.signature.message || remoteSource.signature.state}）`}</span></div>{remoteSource.signature.state === "valid-untrusted" && <button onClick={() => void trustRemoteSource()} className="rounded bg-violet-600 px-2 py-1.5 text-white">信任仓库密钥</button>}</div><div className="mt-3 space-y-2">{remoteSource.registry.plugins.map((release) => <div key={`${release.id}-${release.version}`} className="flex items-center justify-between rounded bg-violet-50 px-2 py-2"><span>{release.id} · v{release.version} · {release.files.length} 文件</span><button disabled={remoteSource.signature.state !== "trusted"} onClick={() => void reviewRemoteRelease(release)} className="rounded border border-violet-300 bg-white px-2 py-1 text-violet-800 disabled:opacity-40">下载并审核{packages.some((item) => item.id === release.id) ? "更新" : "安装"}</button></div>)}</div></div>}
         </section>
         <section className="rounded-xl border border-gray-200 bg-white p-5">

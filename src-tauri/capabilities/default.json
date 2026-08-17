@@ -86,7 +86,8 @@
       "allow": [
         { "path": "$APPDATA/voice-cache/**" },
         { "path": "$APPDATA/janet-skills/**" },
-        { "path": "$APPDATA/janet-plugins/**" }
+        { "path": "$APPDATA/janet-plugins/**" },
+        { "path": "$APPDATA/janet-plugin-remote/**" }
       ]
     },
     {

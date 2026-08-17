@@ -48,6 +48,10 @@ playwright-report/
 .env.local
 .env.*.local
 
+# Local publisher signing keys. They are generated per publisher machine and
+# must never enter the private repository either.
+publisher-secrets/
+
 # Database
 *.db
 *.sqlite

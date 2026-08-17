@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { fetch as nativeFetch } from "@tauri-apps/plugin-http";
 import { exists, mkdir, readTextFile, remove, writeFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { inspectExternalPluginPackage, verifyPluginSignature, type PluginPackageReview, type PluginSignatureStatus } from "./packageRepository";
+import { loadPluginRemoteGitHubToken } from "@/services/credentialStore";
 
 export interface RemotePluginFile { path: string; url: string; sha256: string; bytes: number; }
 export interface RemotePluginRelease { id: string; version: string; files: RemotePluginFile[]; }
@@ -29,6 +30,24 @@ function safeId(value: string) { return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value)
 function safePath(value: string) { return value.length > 0 && value.length < 240 && !value.startsWith("/") && !value.split("/").some((part) => !part || part === "." || part === ".."); }
 function https(url: string) { try { return new URL(url).protocol === "https:"; } catch { return false; } }
 function sourceKey(sourceId: string, keyId: string) { return `${sourceId}:${keyId}`; }
+function isGitHubDownloadHost(url: string) {
+  try { return ["api.github.com", "raw.githubusercontent.com", "github.com"].includes(new URL(url).hostname.toLowerCase()); }
+  catch { return false; }
+}
+
+/**
+ * GitHub credentials are fetched from the OS vault only for GitHub hosts.
+ * A registry controls its own artifact URLs, so never forward this token to
+ * arbitrary HTTPS URLs declared by a registry.
+ */
+async function fetchRemoteFile(url: string) {
+  const headers: Record<string, string> = {};
+  if (isGitHubDownloadHost(url)) {
+    const token = await loadPluginRemoteGitHubToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+  return nativeFetch(url, Object.keys(headers).length ? { headers } : undefined);
+}
 
 async function loadTrust(): Promise<Record<string, Trust>> {
   const path = await trustPath();
@@ -50,7 +69,7 @@ async function sha256(buffer: ArrayBuffer) { return Array.from(new Uint8Array(aw
 /** Fetches an HTTPS registry, but does not trust it or download Plugin code. */
 export async function inspectRemotePluginSource(url: string): Promise<RemoteSourceReview> {
   if (!https(url)) throw new Error("远程仓库必须使用 HTTPS 索引地址");
-  const response = await nativeFetch(url);
+  const response = await fetchRemoteFile(url);
   if (!response.ok) throw new Error(`无法读取远程仓库（HTTP ${response.status}）`);
   const raw = await response.text();
   if (raw.length > 512_000) throw new Error("远程仓库索引超过 512 KB 上限");
@@ -79,7 +98,7 @@ export async function downloadRemotePluginCandidate(source: RemoteSourceReview, 
   await mkdir(destination, { recursive: true });
   try {
     for (const file of release.files) {
-      const response = await nativeFetch(file.url);
+      const response = await fetchRemoteFile(file.url);
       if (!response.ok) throw new Error(`无法下载 ${file.path}（HTTP ${response.status}）`);
       const bytes = await response.arrayBuffer();
       if (bytes.byteLength !== file.bytes || await sha256(bytes) !== file.sha256.toLowerCase()) throw new Error(`文件哈希不匹配：${file.path}`);
