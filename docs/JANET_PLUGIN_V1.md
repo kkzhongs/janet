@@ -42,10 +42,13 @@ Plugin packages may include a `signature` object in their manifest:
 Janet verifies an Ed25519 signature over a canonical manifest without its
 `signature` field plus the SHA-256 digest of every other package file. On first
 use the user must review and explicitly trust the shown key fingerprint for the
-specific Plugin id. A later signed update must use that same trusted key.
-Unsigned legacy packages remain available only through the normal manual review
-flow. Invalid, unsupported, or valid-but-untrusted signed packages are blocked
-from running embedded Skills or starting MCP until the issue is resolved.
+specific Plugin id. A later update signed with that same trusted key can proceed
+to its normal content and permission review. A valid update signed by a new key
+is shown as valid-but-untrusted and requires a separate explicit trust decision;
+it is never trusted merely because an older key was trusted. Unsigned legacy
+packages remain available only through the normal manual review flow. Invalid,
+unsupported, or valid-but-untrusted signed packages are blocked from running
+embedded Skills or starting MCP until the issue is resolved.
 
 - An imported Plugin cannot create new tool permissions by declaring them.
 - An embedded Skill cannot bypass its Plugin's reviewed permissions; unknown or ungranted tool names are removed before the Skill reaches chat.
@@ -54,12 +57,6 @@ from running embedded Skills or starting MCP until the issue is resolved.
 - Plugin UI is a limited host-defined shortcut only. It cannot inject frontend code, use arbitrary URLs, or execute a script; an undeclared Skill, invalid action id, or overlong prompt is rejected at manifest parsing.
 - Plugin updates are never静默覆盖。候选包必须使用相同 Plugin 标识，且所有文件/权限变化会在确认前显示；替换失败会保留原安装目录。
 
-## Deliberately deferred from v1 base
-
-- Remote marketplace, signing and update workflow.
-- Remote marketplace and author-signature trust workflow.
-
-Those additions build on the installed-package registry rather than bypassing it.
 # 可信远程仓库（v1）
 
 远程发布不等于远程执行。Janet 只接受 HTTPS 的 `janet-plugin-registry-v1`
@@ -95,3 +92,9 @@ canonical JSON 作为 Ed25519 消息）：
 只能允许下载审核材料，不能绕过 Plugin 作者签名、权限确认、MCP 启动确认或本地
 完整性校验。要发布到 GitHub Pages/对象存储时，先生成并签署索引，再把所有文件
 以不可变版本 URL 发布；不要覆盖已发布版本。
+
+Janet 已支持私有 GitHub 仓库作为这类受信任来源：用户把 Fine-grained
+`Contents: Read-only` 令牌保存到 Windows 凭据管理器后，客户端只向 GitHub 官方
+域名发起下载请求。令牌不会写入仓库、Plugin 文件或应用日志。远程下载始终先进行
+索引签名、文件 SHA-256、作者签名与权限审查；信任仓库来源不等于自动安装或自动
+信任 Plugin 作者。

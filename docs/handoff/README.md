@@ -1,4 +1,11 @@
-# Janet Handoff Package
+# Janet Handoff Package（历史交接归档）
+
+> **状态说明（2026-09-01）：** 本文件夹记录 2026-05-16 的架构诊断与当时的
+> 实施计划，不是当前能力的权威来源。Task Runtime、受控 Tool Runtime、Skill
+> Runtime 与 Workflow V2 均已在之后实现；Plugin v1、作者签名和可信私有远程
+> 仓库也已上线。接手前请优先阅读 `docs/RUNTIME_STATUS.md`、
+> `docs/JANET_PLUGIN_V1.md`、`docs/agent/TOOL_REGISTRY.md` 和测试，再把本目录
+> 当作历史背景使用。
 
 > 这是给后续 AI 工具或协作者使用的交接文档包。
 > 目标：让接手者在尽量少来回沟通的情况下，快速理解 Janet 项目的现状、目标、架构问题与下一步工作。
