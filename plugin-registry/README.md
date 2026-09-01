@@ -12,14 +12,22 @@ signature, permission review, and explicit installation flow in Janet.
 ## Publishing an update
 
 1. Add a new immutable folder: `releases/<plugin-id>/<version>/`.
-2. Never alter a version folder after its index has been committed.
-3. On the publisher computer, generate a local signing key once:
+2. Sign the package with an author key. The package signature is distinct from
+   the registry signature, so Janet can require explicit trust for both.
+
+   ```powershell
+   node scripts/generate-plugin-author-key.mjs --output publisher-secrets/plugin-author --keyId kkzhongs-plugin-2026
+   node scripts/sign-plugin-package.mjs --package plugin-registry/releases/<plugin-id>/<version> --privateKey publisher-secrets/plugin-author/plugin-author-private.pem --publicKey publisher-secrets/plugin-author/plugin-author-public-key.base64 --keyId kkzhongs-plugin-2026
+   ```
+
+3. Never alter a version folder after its index has been committed.
+4. On the publisher computer, generate a local registry signing key once:
 
    ```powershell
    node scripts/generate-plugin-registry-key.mjs --output publisher-secrets --keyId kkzhongs-janet-2026
    ```
 
-4. Build the index. The ignored `publisher-secrets/` folder contains the
+5. Build the index. The ignored `publisher-secrets/` folder contains the
    private key and must never be committed or shared.
 
    ```powershell
@@ -29,5 +37,5 @@ signature, permission review, and explicit installation flow in Janet.
    node scripts/publish-plugin-registry.mjs --sourceId kkzhongs-janet --name "kkzhongs Janet Plugins" --baseUrl https://raw.githubusercontent.com/kkzhongs/janet/main/plugin-registry/releases --input plugin-registry/releases --output plugin-registry/janet-plugin-registry.json
    ```
 
-5. Review the generated index, commit the new release folder and index, then
+6. Review the generated index, commit the new release folder and index, then
    push `main`. Janet will ask to trust the public registry key on first use.

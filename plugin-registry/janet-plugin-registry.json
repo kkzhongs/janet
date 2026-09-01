@@ -2,7 +2,7 @@
   "schema": "janet-plugin-registry-v1",
   "sourceId": "kkzhongs-janet",
   "name": "kkzhongs Janet Plugins",
-  "updatedAt": "2026-08-17T05:54:52.171Z",
+  "updatedAt": "2026-09-01T04:42:58.501Z",
   "plugins": [
     {
       "id": "signed-workspace-notes",
@@ -21,12 +21,30 @@
           "bytes": 312
         }
       ]
+    },
+    {
+      "id": "signed-workspace-notes",
+      "version": "1.0.1",
+      "files": [
+        {
+          "path": ".codex-plugin/plugin.json",
+          "url": "https://raw.githubusercontent.com/kkzhongs/janet/main/plugin-registry/releases/signed-workspace-notes/1.0.1/.codex-plugin/plugin.json",
+          "sha256": "95c5dc8f929b957f68f3fd520000584efb9a367ed78fde746cf878248bb6855a",
+          "bytes": 543
+        },
+        {
+          "path": "skills/signed-workspace/SKILL.md",
+          "url": "https://raw.githubusercontent.com/kkzhongs/janet/main/plugin-registry/releases/signed-workspace-notes/1.0.1/skills/signed-workspace/SKILL.md",
+          "sha256": "2eda9cb23b47596526156e3d247cc9bb59e70db618e97202b6a09f82c93aa114",
+          "bytes": 362
+        }
+      ]
     }
   ],
   "signature": {
     "algorithm": "ed25519",
     "keyId": "kkzhongs-janet-2026",
     "publicKey": "JnfJBQpCd5lmdXvSZdKKl/rPgiN5oft7dRkyZX68pzI=",
-    "value": "XY/QQ6SZ6ZMViZ6iWiZJ7wlS5H/LC2RHeNfX9WP8hUb/MuEm5Q0L5cxEsedhCgLvMZJ02VVmM/r/vGfZYQEODw=="
+    "value": "amkMKSGYLxC/U2mdUzueqRsK2x+cPD4WtRXIRIsrKiXtcVd2zpDQZFfees283FZHx6O6rx4RY6ab3osVPQv7Cg=="
   }
 }

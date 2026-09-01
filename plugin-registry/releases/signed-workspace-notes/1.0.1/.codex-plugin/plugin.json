@@ -1,0 +1,18 @@
+{
+  "name": "signed-workspace-notes",
+  "displayName": "Signed Workspace Notes",
+  "version": "1.0.1",
+  "description": "Signed read-only workspace notes with relative paths and file sizes.",
+  "skills": [
+    "skills/signed-workspace"
+  ],
+  "permissions": [
+    "workspace.read"
+  ],
+  "signature": {
+    "algorithm": "ed25519",
+    "keyId": "kkzhongs-plugin-2026",
+    "publicKey": "ZQ6ZEON2xcPI6iD93nfK+A7E5JHTW+VepUpguB+RBZQ=",
+    "value": "/PDIzIRiYQLi2NPEtDE9udhTYk/+ja0KpnHDtZQ3XWxiGbXeuuOtyQBExffa/o3kRAgTHTpoIje09zdXhHZOAg=="
+  }
+}
