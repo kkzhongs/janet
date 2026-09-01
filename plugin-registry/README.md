@@ -39,3 +39,11 @@ signature, permission review, and explicit installation flow in Janet.
 
 6. Review the generated index, commit the new release folder and index, then
    push `main`. Janet will ask to trust the public registry key on first use.
+
+7. Before each push, run the offline release-artifact smoke test. It validates
+   the registry signature, every listed file's byte count and SHA-256, and each
+   Plugin author signature without accessing GitHub or using a token:
+
+   ```powershell
+   npm run test:plugin-registry
+   ```

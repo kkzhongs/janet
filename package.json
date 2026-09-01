@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "test": "vitest run",
+    "test:plugin-registry": "node scripts/smoke-plugin-registry.mjs",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "lint:tools": "eslint \"src/runtime/tool/**/*.ts\" \"src/runtime/task/**/*.ts\" \"src/runtime/conversation/**/*.ts\" \"src/runtime/workspace.ts\" \"src/**/*.test.ts\"",
